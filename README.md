@@ -2,124 +2,120 @@
 
 **The deterministic context linter for LLM applications.**
 
-[![PyPI version](https://img.shields.io/pypi/v/contextops.svg)](https://pypi.org/project/contextops/) 
-[![Python](https://img.shields.io/pypi/pyversions/contextops.svg)](https://pypi.org/project/contextops/)
-[![License: Sustainable Use](https://img.shields.io/badge/License-Sustainable_Use-blue.svg)](LICENSE)
-[![CI](https://img.shields.io/badge/CI-stable-brightgreen.svg)](STABILITY.md)
+> **Version:** 0.3.3 (Production Ready) | **License:** Sustainable Use License
 
-ContextOps analyzes the context data you send to your LLM and tells you what is broken. It detects redundant information, wasted tokens, and structural imbalances, providing a deterministic 0-100 score and actionable fixes.
+ContextOps is a **deterministic, embedding-free context linter** for LLM applications. It analyses the data you send to an LLM before inference and tells you exactly what is broken, wasted, or structurally imbalanced — giving you a single, reproducible **0–100 Context Health Score (CHS)** and actionable fixes.
 
-Think of it as a spell-checker for your AI prompts.
+Think of it as **ESLint for your AI prompts** — or a spell-checker for the context window.
 
----
+## The Core Problem It Solves
 
-## Why ContextOps?
+Most AI applications blindly stuff data into the prompt window, causing:
+- **Wasted spend**: Paying for duplicate tokens that don't improve AI output.
+- **Silent regressions**: A small search-logic change floods the prompt with near-duplicates.
+- **Structural drift**: Retrieved docs slowly take over the prompt, hiding instructions.
+- **Lost-in-the-Middle**: The model ignores the actual instruction buried under retrieval noise.
+- **No visibility**: Developers have zero way to measure context quality in automated testing.
 
-Most AI applications blindly stuff data into the prompt window. This leads to:
+ContextOps gives you this visibility with **zero LLM calls, zero embeddings, zero API keys**, and a guaranteed performance of <2 seconds for payloads up to 5,000 tokens.
 
-- Wasted spend: paying for redundant tokens that do not improve the AI's output.
-- Silent regressions: a small change in search logic floods the prompt with duplicates.
-- Structural drift: retrieved documents slowly take over the entire prompt, hiding the actual instructions.
-- No visibility: developers have no way to measure context quality in automated testing.
+## Core Philosophy
 
-ContextOps gives you this visibility. It runs in your testing pipeline, scores every context payload, and fails the build if quality drops.
+1. **Deterministic**: The same input always produces the exact same score. No randomness.
+2. **Embedding-free**: Zero dependency on ML models, GPUs, or inference APIs. The entire engine is pure Python math.
+3. **CI-safe**: Guaranteed `<10s` for 50k-token payloads. Works offline. Exit-code driven for automated pipelines.
+4. **Structurally-scoped**: It measures architectural bloat — not semantic quality, not reasoning correctness, not output truth.
 
----
-
-## What is New in v0.3.3 (Production Ready)
-
-ContextOps v0.3.3 introduces major architectural upgrades, graduating the engine from a basic linter to a robust CI signal system:
-
-- **Archetype-Aware Scoring**: Optimize evaluation based on payload intent (`rag`, `agent`, `chatbot`, `toolchain`). ContextOps intelligently suppresses irrelevant structural findings (like tool sprawl for agents) without corrupting the universal 0-100 global score.
-- **Opt-In Local Telemetry & Trends**: Track your context quality over time locally. Use `contextops telemetry trends` to instantly see your 30-day average score, wasted tokens, and most common failures.
-- **GitHub Badges**: Show off your context quality! Run `contextops badge` to instantly generate a shields.io markdown badge for your project's README.
-- **Deterministic Fast-Pass Redundancy**: 100% exact-match redundancy detection via rolling `xxhash` signatures. Filters out semantic paraphrases and only flags guaranteed token waste.
-- **Log-Scale Density Scoring**: Advanced density calculations using logarithmic formulas to cleanly score whitespace, JSON structure, and markdown format overhead without false-positive penalty explosions.
-- **Dual-Threshold Structure Confidence**: Structure penalties dynamically scale with the absolute token size of the payload. Prevents tiny, healthy contexts (< 200 tokens) from failing CI gates due to ratio imbalances.
-- **The Roast Engine**: Enable the `--roast` flag on the CLI to get brutally honest, score-band commentary on your context quality.
-- **ContextBench**: We have introduced ContextBench, a suite of 1,500 real-world enterprise context payloads to test and calibrate scoring algorithms.
-
----
-
-## The ContextBench Leaderboard
-
-The **[ContextBench Leaderboard](https://Abhijeet777ui.github.io/contextops/)** is the definitive benchmark for evaluating LLM context optimization architectures. It tests optimizers across 1,500 enterprise RAG payloads and scores them using a weighted formula: **50% Quality + 35% Compression + 15% Latency**.
-
-To keep the competition honest, there is a hard **Quality Floor Gate**. If your optimizer destroys the context so badly that the ContextOps score drops below 78, you are instantly disqualified. You cannot win on compression alone.
-
-### How to Submit
-Submission is completely automated via GitHub Actions:
-1. Write a Python function `def optimize_context(context: dict) -> dict:` in a public GitHub repository.
-2. Open a new **Issue** in this repository titled `Submission: [Your Team Name]`.
-3. Put the link to your public repository in the issue body.
-
-Our automated harness will clone your code, run it against ContextBench, enforce the quality gates, generate a ContextOps Roast, and automatically push your score to the live leaderboard.
-
----
-
-## Quick Start
+## Installation
 
 ```bash
 pip install contextops
 ```
 
-### See it in action
-
+Verify installation and see a live demo with the Roast Engine:
 ```bash
-# Run the built-in demo to see a live analysis, complete with the Roast Engine
 contextops demo
 ```
 
-### Analyze your own context
+## How to Get Context (The JSON File)
+
+Capture your prompt context before it gets sent to the AI and save it as a JSON file.
+
+### Format A — Structured Dict (Recommended)
+
+```json
+{
+    "system": "You are a helpful customer support bot.",
+    "messages": [
+        {"role": "user", "content": "How long will my refund take?"}
+    ],
+    "chunks": [
+        {"content": "Refunds take 3-5 business days.", "source": "docs/refunds.md"}
+    ],
+    "memory": ["The user asked about a refund yesterday."],
+    "tools": [{"name": "search_api", "output": "Tool response text here"}]
+}
+```
+
+### Format B — OpenAI Message List
+
+```json
+[
+    {"role": "system", "content": "You are a helpful bot."},
+    {"role": "user", "content": "Hello"}
+]
+```
+
+## The Scoring Engine — How It Works
+
+The engine computes: **`Score = max(0, min(100, round(100 − total_penalty)))`**
+
+The four penalty dimensions are:
+- **Redundancy (0-30 pts):** Lexical duplication across context items.
+- **Density (0-30 pts):** Token waste from structural/format bloat.
+- **Structure (0-20 pts):** Distribution imbalance across context types.
+- **Concentration (0-20 pts):** Over-reliance on a single document/source.
+
+## CLI Commands and Flags
 
 ```bash
-# Full analysis with rich terminal output
+# Analyse a context file
 contextops inspect context.json
 
-# Add the roast flag for honest commentary
+# With roast commentary
 contextops inspect context.json --roast
 
-# Use a specific archetype profile to suppress irrelevant warnings
-contextops inspect context.json --profile rag
-
-# CI mode: fail if the score drops below a threshold
+# CI mode. Exits with code 1 if score < 70
 contextops check context.json --min-score 70
 
-# Compare two snapshots to find regressions
+# Compare two context analysis snapshots
 contextops diff before.json after.json
 
-# View 30-day operational telemetry trends
-contextops telemetry trends
+# Run a deterministic stability report
+contextops stability
 
-# Generate a GitHub badge based on your last telemetry run
+# Generate a GitHub shields.io markdown badge
 contextops badge
 ```
 
-### Python API
+## Python API Reference
 
 ```python
 from contextops.api.inspect import inspect_context
 
-result = inspect_context({
-    "system": "You are a helpful assistant.",
-    "chunks": [
-        {"content": "Refund policy: 30 days...", "source": "docs/refund.md"},
-        {"content": "Refund policy: within 30 days...", "source": "docs/refund.md"},
-    ],
-    "memory": ["User asked about refunds before."],
-}, archetype="rag")
+result = inspect_context(
+    {"system": "You are a helpful assistant.", "messages": []},
+    model="gpt-4o",
+    archetype="rag"
+)
 
 print(f"Score: {result.score}/100")
 print(f"Wasted tokens: {result.token_breakdown.wasted_tokens}")
-for rec in result.recommendations:
-    print(f"  -> {rec.fix}")
 ```
-
----
 
 ## LangChain Integration
 
-ContextOps plugs into any LangChain chain with a single line. We use explicit injection rather than hidden global patches, so you always know exactly where ContextOps is running.
+ContextOps integrates via an explicit, opt-in callback:
 
 ```bash
 pip install contextops langchain-core
@@ -128,76 +124,44 @@ pip install contextops langchain-core
 ```python
 from contextops import ContextOps
 
-# Attach to any chain
+# Block execution on bad quality
 chain = chain.with_config({
-    "callbacks": [ContextOps.auto()]
+    "callbacks": [ContextOps.auto(mode="block", min_score=75)]
 })
 
 result = chain.invoke({"question": "What is the refund policy?"})
 ```
 
-Output is printed automatically before the LLM execution begins. You can also configure it to warn or block execution if the score is too low:
+## Archetype Profiles
 
-```python
-# Block execution entirely if context quality is below 70
-ContextOps.auto(mode="block", min_score=70)
+Archetypes intelligently suppress irrelevant warnings for specific use cases: `rag`, `agent`, `chatbot`, `toolchain`, or `general`.
+
+```bash
+contextops inspect context.json --profile agent
 ```
 
----
+## ContextBench & The Leaderboard
 
-## What It Measures
+**ContextBench** is the benchmark suite for evaluating the structural integrity of LLM context windows, featuring 1,500 real-world enterprise RAG payloads. 
 
-ContextOps computes a 0-100 Context Score based on four independent penalties:
+The **[ContextBench Leaderboard](https://Abhijeet777ui.github.io/contextops/)** evaluates LLM context optimization architectures based on **50% Quality + 35% Compression + 15% Latency**, with a strict **Quality Floor Gate** (score ≥ 78). Submit your automated optimization logic via GitHub Actions by opening an issue!
 
-| Dimension | What It Detects | Max Penalty |
-|---|---|---|
-| **Redundancy** | Duplicate or near-duplicate chunks of text. | 30 pts |
-| **Density** | Wasted tokens from structural bloat and formatting. | 30 pts |
-| **Structure** | Imbalanced data distribution (e.g., retrieval taking up 80% of the prompt). | 20 pts |
-| **Concentration** | Over-reliance on a single document or source. | 20 pts |
+## Telemetry System
 
-Every penalty maps to a specific finding with token savings and an actionable fix.
+ContextOps includes opt-in, local-only telemetry.
 
----
+```bash
+# Check if telemetry is active
+contextops telemetry status
 
-## Context File Format
-
-ContextOps accepts a JSON file with any combination of these keys:
-
-```json
-{
-    "system": "Your system prompt here",
-    "messages": [
-        {"role": "user", "content": "User question"}
-    ],
-    "chunks": [
-        {"content": "Retrieved chunk text", "source": "docs/page.md"}
-    ],
-    "memory": [
-        "Previous conversation context"
-    ],
-    "tools": [
-        {"name": "search_api", "output": "Tool response text"}
-    ]
-}
+# Show 30-day trends
+contextops telemetry trends
 ```
 
-It also accepts raw OpenAI message lists directly.
+## The Roast Engine
 
----
+Enable with `--roast` to get brutally honest, score-band commentary on your context quality.
 
 ## Stability Contract
 
-ContextOps ships with a formal Stability Contract (STABILITY.md) that guarantees:
-
-- Scoring determinism: the same input always produces the same score.
-- Schema stability: JSON output fields never change within a major version.
-- Semantic versioning: any changes to the scoring formula require a major version bump.
-
-This ensures you can trust ContextOps in your production testing pipelines.
-
----
-
-## License
-
-Sustainable Use License (see LICENSE file for details).
+ContextOps guarantees exact mathematical determinism: the same input will always produce the identical score, breakdown, and findings. See `STABILITY.md` for our formal contract.
