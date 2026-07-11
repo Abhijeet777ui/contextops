@@ -6,7 +6,7 @@ Writes local JSONL files for score trend analysis.
 import json
 import os
 import warnings
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -86,7 +86,7 @@ def record_event(result: AnalysisResult) -> None:
         top_findings = top_findings[:3]
 
         event_data: Dict[str, Any] = {
-            "ts": datetime.utcnow().isoformat() + "Z",
+            "ts": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
             "score": result.score,
             "score_delta": score_delta,
             "archetype": result.archetype_resolved,
@@ -127,7 +127,7 @@ def get_trends(days: int = 30) -> Dict[str, Any]:
     if not telemetry_file.exists():
         return {}
         
-    now = datetime.utcnow()
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
     valid_events = []
     
     try:
