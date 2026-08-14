@@ -43,11 +43,11 @@ dev = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/Abhijeet777/contextops"
-Repository = "https://github.com/Abhijeet777/contextops"
-Issues = "https://github.com/Abhijeet777/contextops/issues"
-Documentation = "https://github.com/Abhijeet777/contextops#readme"
-Changelog = "https://github.com/Abhijeet777/contextops/blob/main/CHANGELOG.md"
+Homepage = "https://github.com/Abhijeet777ui/contextops"
+Repository = "https://github.com/Abhijeet777ui/contextops"
+Issues = "https://github.com/Abhijeet777ui/contextops/issues"
+Documentation = "https://github.com/Abhijeet777ui/contextops#readme"
+Changelog = "https://github.com/Abhijeet777ui/contextops/blob/main/CHANGELOG.md"
 
 [project.scripts]
 contextops = "contextops.cli.main:cli"

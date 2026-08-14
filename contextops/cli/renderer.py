@@ -89,7 +89,7 @@ def render(result: AnalysisResult, use_json: bool = False, explain: bool = False
     # ── Header ──────────────────────────────────────────────────────
     lines.append("")
     lines.append(f"{C.BOLD}{C.CYAN}+{'=' * 50}+{C.RESET}")
-    lines.append(f"{C.BOLD}{C.CYAN}|          CONTEXTOPS -- Context Analysis           |{C.RESET}")
+    lines.append(f"{C.BOLD}{C.CYAN}|          CONTEXTOPS | Context Analysis            |{C.RESET}")
     lines.append(f"{C.BOLD}{C.CYAN}+{'=' * 50}+{C.RESET}")
     lines.append("")
 
@@ -307,7 +307,7 @@ def render_stability(report: Any) -> str:
 
     lines.append("")
     lines.append(f"{C.BOLD}{C.CYAN}+{'=' * 50}+{C.RESET}")
-    lines.append(f"{C.BOLD}{C.CYAN}|        CONTEXTOPS -- Stability Report             |{C.RESET}")
+    lines.append(f"{C.BOLD}{C.CYAN}|        CONTEXTOPS | Stability Report              |{C.RESET}")
     lines.append(f"{C.BOLD}{C.CYAN}+{'=' * 50}+{C.RESET}")
     lines.append("")
 
@@ -359,7 +359,7 @@ def render_diff(diff: Any) -> str:
 
     lines.append("")
     lines.append(f"{C.BOLD}{C.CYAN}+{'=' * 50}+{C.RESET}")
-    lines.append(f"{C.BOLD}{C.CYAN}|        CONTEXTOPS -- Context Diff                 |{C.RESET}")
+    lines.append(f"{C.BOLD}{C.CYAN}|        CONTEXTOPS | Context Diff                  |{C.RESET}")
     lines.append(f"{C.BOLD}{C.CYAN}+{'=' * 50}+{C.RESET}")
     lines.append("")
 

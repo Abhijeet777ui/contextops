@@ -296,4 +296,4 @@ Use `feat!:` or `fix!:` (with the `!`) for breaking changes.
 
 Thank you for contributing. If you're building anything interesting around LLM context engineering, open an issue and tell us about it.
 
-**Repository:** [github.com/Abhijeet777/contextops](https://github.com/Abhijeet777/contextops)
+**Repository:** [github.com/Abhijeet777ui/contextops](https://github.com/Abhijeet777ui/contextops)

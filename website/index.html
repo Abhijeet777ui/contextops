@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+
+<html lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<meta content="Deterministic static analysis for LLM context. Catch token waste, redundancy, and structural bloat before you pay for inference." name="description"/>
+<title>ContextOps | Static Analysis for LLM Context</title>
+<link href="./logo_gif.gif" rel="icon" type="image/gif"/>
+<!-- Material Symbols -->
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<!-- Google Fonts: Plus Jakarta Sans & JetBrains Mono -->
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&amp;family=Plus+Jakarta+Sans:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet"/>
+<!-- Tailwind CSS -->
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<!-- Tailwind Config injected from system -->
+<script id="tailwind-config">
+        tailwind.config = {
+          darkMode: "class",
+          theme: {
+            extend: {
+              "colors": {
+                      "on-tertiary-fixed-variant": "#4a463f",
+                      "surface-container": "#ffe8ed",
+                      "on-secondary-fixed-variant": "#7c2d15",
+                      "surface-dim": "#facfdb",
+                      "surface-variant": "#ffd9e3",
+                      "on-secondary-container": "#752810",
+                      "on-error": "#ffffff",
+                      "surface": "#fff8f8",
+                      "success-green": "#4ADE80",
+                      "inverse-primary": "#95cfe2",
+                      "on-error-container": "#93000a",
+                      "on-tertiary": "#ffffff",
+                      "background-warm": "#F8F4EF",
+                      "primary-container": "#2d6a7a",
+                      "primary-fixed": "#b1ecfe",
+                      "surface-container-high": "#ffe1e8",
+                      "tertiary-fixed-dim": "#ccc6bc",
+                      "secondary-fixed-dim": "#ffb59f",
+                      "primary": "#0a5261",
+                      "background": "#fff8f8",
+                      "outline-variant": "#bfc8cb",
+                      "inverse-on-surface": "#ffecf0",
+                      "on-secondary-fixed": "#3a0a00",
+                      "on-tertiary-container": "#e5ded4",
+                      "surface-tint": "#286676",
+                      "on-primary-container": "#ade8fb",
+                      "surface-container-highest": "#ffd9e3",
+                      "surface-bright": "#fff8f8",
+                      "tertiary": "#4e4a43",
+                      "secondary": "#9b442a",
+                      "surface-cream": "#FBF6E8",
+                      "surface-container-lowest": "#ffffff",
+                      "charcoal-text": "#1A1A1A",
+                      "on-primary-fixed": "#001f27",
+                      "tertiary-container": "#66625a",
+                      "on-background": "#2c141d",
+                      "tertiary-fixed": "#e8e2d8",
+                      "inverse-surface": "#442832",
+                      "secondary-container": "#fd9070",
+                      "secondary-fixed": "#ffdbd1",
+                      "on-tertiary-fixed": "#1e1b15",
+                      "on-secondary": "#ffffff",
+                      "error": "#ba1a1a",
+                      "on-primary": "#ffffff",
+                      "surface-container-low": "#fff0f3",
+                      "on-surface": "#2c141d",
+                      "on-primary-fixed-variant": "#014e5d",
+                      "outline": "#70787c",
+                      "primary-fixed-dim": "#95cfe2",
+                      "on-surface-variant": "#40484b",
+                      "error-container": "#ffdad6"
+              },
+              "borderRadius": {
+                      "DEFAULT": "0.25rem",
+                      "lg": "0.5rem",
+                      "xl": "0.75rem",
+                      "full": "9999px"
+              },
+              "spacing": {
+                      "container-max": "1280px",
+                      "margin-desktop": "64px",
+                      "base-unit": "8px",
+                      "margin-mobile": "20px",
+                      "gutter": "24px"
+              },
+              "fontFamily": {
+                      "code-md": [
+                              "JetBrains Mono"
+                      ],
+                      "headline-sm": [
+                              "Plus Jakarta Sans"
+                      ],
+                      "display-lg": [
+                              "Plus Jakarta Sans"
+                      ],
+                      "body-md": [
+                              "Plus Jakarta Sans"
+                      ],
+                      "label-mono": [
+                              "JetBrains Mono"
+                      ],
+                      "headline-md": [
+                              "Plus Jakarta Sans"
+                      ],
+                      "body-lg": [
+                              "Plus Jakarta Sans"
+                      ]
+              },
+              "fontSize": {
+                      "code-md": [
+                              "14px",
+                              {
+                                      "lineHeight": "20px",
+                                      "fontWeight": "500"
+                              }
+                      ],
+                      "headline-sm": [
+                              "24px",
+                              {
+                                      "lineHeight": "32px",
+                                      "fontWeight": "600"
+                              }
+                      ],
+                      "display-lg": [
+                              "48px",
+                              {
+                                      "lineHeight": "56px",
+                                      "letterSpacing": "-0.02em",
+                                      "fontWeight": "700"
+                              }
+                      ],
+                      "body-md": [
+                              "16px",
+                              {
+                                      "lineHeight": "24px",
+                                      "fontWeight": "400"
+                              }
+                      ],
+                      "label-mono": [
+                              "12px",
+                              {
+                                      "lineHeight": "16px",
+                                      "letterSpacing": "0.05em",
+                                      "fontWeight": "600"
+                              }
+                      ],
+                      "headline-md": [
+                              "32px",
+                              {
+                                      "lineHeight": "40px",
+                                      "letterSpacing": "-0.01em",
+                                      "fontWeight": "600"
+                              }
+                      ],
+                      "body-lg": [
+                              "18px",
+                              {
+                                      "lineHeight": "28px",
+                                      "fontWeight": "400"
+                              }
+                      ]
+              }
+            },
+          }
+        }
+    </script>
+<style>
+        .material-symbols-outlined {
+            font-family: 'Material Symbols Outlined';
+            font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+            line-height: 1;
+            display: inline-block;
+            vertical-align: middle;
+        }
+        .material-symbols-fill {
+            font-variation-settings: 'FILL' 1, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+        }
+        
+        .soft-shadow {
+            box-shadow: 0px 4px 20px rgba(42, 18, 27, 0.04);
+        }
+        
+        .card-border {
+            border: 1px solid rgba(42, 18, 27, 0.08);
+        }
+
+        .terracotta-underline {
+            position: relative;
+            display: inline-block;
+            z-index: 1;
+        }
+        .terracotta-underline::after {
+            content: '';
+            position: absolute;
+            bottom: 4px;
+            left: 0;
+            width: 100%;
+            height: 12px;
+            background-color: #ffb59f; /* secondary-fixed-dim */
+            opacity: 0.6;
+            z-index: -1;
+            border-radius: 4px;
+            transform: skewX(-10deg);
+        }
+        
+        .code-container {
+            background-color: #f0ebe1;
+        }
+    </style>
+</head>
+<body class="bg-background-warm text-charcoal-text font-body-md antialiased min-h-screen flex flex-col">
+<!-- TopNavBar Component -->
+<nav class="sticky top-0 w-full z-50 flex justify-between items-center px-margin-desktop py-4 max-w-container-max mx-auto bg-background/80 backdrop-blur-md">
+<div class="flex items-center gap-8">
+<a class="flex items-center gap-2" href="#">
+<img alt="ContextOps Logo" class="h-8 w-8 rounded-DEFAULT" src="./logo_gif.gif"/>
+<span class="text-headline-sm font-headline-sm font-bold text-primary dark:text-primary-fixed">ContextOps</span>
+</a>
+<div class="hidden md:flex items-center gap-6">
+<a class="text-on-surface-variant dark:text-on-surface-variant hover:text-primary dark:hover:text-primary-fixed transition-colors text-body-md font-body-md" href="https://github.com/Abhijeet777ui/contextops/blob/main/README.md">Docs</a>
+<a class="text-on-surface-variant dark:text-on-surface-variant hover:text-primary dark:hover:text-primary-fixed transition-colors text-body-md font-body-md" href="https://github.com/Abhijeet777ui/contextops/blob/main/USER_GUIDE.md">User Guide</a>
+<a class="text-on-surface-variant dark:text-on-surface-variant hover:text-primary dark:hover:text-primary-fixed transition-colors text-body-md font-body-md" href="https://Abhijeet777ui.github.io/contextops/">Leaderboard</a>
+<a class="text-on-surface-variant dark:text-on-surface-variant hover:text-primary dark:hover:text-primary-fixed transition-colors text-body-md font-body-md" href="https://github.com/Abhijeet777ui/contextops">GitHub</a>
+</div>
+</div>
+<div class="hidden md:flex items-center gap-4">
+<a class="px-4 py-2 rounded-lg text-body-md font-body-md text-on-surface-variant hover:bg-surface-container-low transition-all duration-200 border border-outline-variant/30 flex items-center gap-2" href="https://github.com/Abhijeet777ui/contextops">
+<span class="material-symbols-outlined text-sm">star</span>
+                Star on GitHub
+            </a>
+<a class="px-4 py-2 rounded-lg text-body-md font-body-md bg-primary-container text-on-primary-container hover:bg-surface-tint hover:text-white transition-all duration-200 shadow-sm font-medium" href="https://pypi.org/project/contextops/">Get started</a>
+</div>
+</nav>
+<main class="flex-grow flex flex-col items-center">
+<!-- Hero Section -->
+<section class="w-full max-w-container-max mx-auto px-margin-desktop py-20 flex flex-col lg:flex-row items-center gap-12 lg:gap-24 relative overflow-hidden">
+<!-- Left: Copy -->
+<div class="w-full lg:w-1/2 flex flex-col items-start gap-6 z-10">
+<div class="flex items-center gap-2 bg-surface-cream px-3 py-1 rounded-full card-border soft-shadow">
+<span class="w-2 h-2 rounded-full bg-success-green animate-pulse"></span>
+<span class="text-label-mono font-label-mono text-tertiary">DETERMINISTIC · MODEL-INDEPENDENT · CI-READY</span>
+</div>
+<h1 class="text-display-lg font-display-lg text-charcoal-text leading-tight max-w-xl">
+                    Healthy context for <span class="terracotta-underline">reliable</span> AI agents.
+                </h1>
+<p class="text-body-lg font-body-lg text-on-surface-variant max-w-lg">
+                    Detect redundancy, token waste, and structure imbalance <em>before</em> inference. Stop paying for bloated prompts and start building deterministic, high-quality context windows. ESLint for LLM context: same input, same score, every time.
+                </p>
+<div class="flex flex-col sm:flex-row gap-4 mt-4 w-full sm:w-auto">
+<a class="px-6 py-3 rounded-lg text-body-md font-body-md bg-secondary text-white hover:bg-on-secondary-container transition-all duration-200 soft-shadow font-medium w-full sm:w-auto text-center" href="https://pypi.org/project/contextops/">
+                        Get started for free
+                    </a>
+<a class="px-6 py-3 rounded-lg text-body-md font-body-md bg-transparent border border-outline text-charcoal-text hover:bg-surface-cream transition-all duration-200 w-full sm:w-auto text-center flex items-center justify-center gap-2" href="https://github.com/Abhijeet777ui/contextops">
+<svg aria-hidden="true" class="w-5 h-5 fill-current" viewbox="0 0 24 24"><path d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z"></path></svg>
+                        Star on GitHub
+                    </a>
+</div>
+</div>
+<!-- Right: Mockup -->
+<div class="w-full lg:w-1/2 relative z-10 mt-12 lg:mt-0">
+<div class="bg-surface-cream rounded-xl card-border soft-shadow p-6 w-full max-w-lg mx-auto transform rotate-1 hover:rotate-0 transition-transform duration-500">
+<!-- Header -->
+<div class="flex justify-between items-center mb-6 pb-4 border-b border-outline-variant/30">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-primary">data_object</span>
+<span class="text-body-md font-body-md font-semibold text-charcoal-text">contextops inspect context.json</span>
+</div>
+<div class="flex items-center gap-3">
+<div class="flex flex-col items-end">
+<span class="text-[10px] text-on-surface-variant uppercase tracking-wider font-semibold">Health Score</span>
+<div class="flex items-baseline gap-1">
+<span class="text-label-mono font-label-mono text-on-surface-variant line-through opacity-60">42</span>
+<span class="material-symbols-outlined text-[12px] text-outline">arrow_forward</span>
+<span class="text-headline-sm font-code-md text-success-green font-bold">91</span>
+</div>
+</div>
+</div>
+</div>
+<!-- Diagnostic Bars -->
+<div class="space-y-4 mb-6">
+<!-- Bar 1 -->
+<div>
+<div class="flex justify-between text-label-mono font-label-mono mb-1">
+<span class="text-tertiary">Redundancy</span>
+<span class="text-success-green">Low (-2.1 / 30)</span>
+</div>
+<div class="w-full h-1.5 bg-tertiary-fixed rounded-full overflow-hidden">
+<div class="h-full bg-success-green rounded-full" style="width: 93%"></div>
+</div>
+</div>
+<!-- Bar 2 -->
+<div>
+<div class="flex justify-between text-label-mono font-label-mono mb-1">
+<span class="text-tertiary">Density</span>
+<span class="text-success-green">Clean (-3.4 / 30)</span>
+</div>
+<div class="w-full h-1.5 bg-tertiary-fixed rounded-full overflow-hidden">
+<div class="h-full bg-success-green rounded-full" style="width: 89%"></div>
+</div>
+</div>
+<!-- Bar 3 -->
+<div>
+<div class="flex justify-between text-label-mono font-label-mono mb-1">
+<span class="text-tertiary">Concentration</span>
+<span class="text-secondary">Warning (1 source dominant)</span>
+</div>
+<div class="w-full h-1.5 bg-tertiary-fixed rounded-full overflow-hidden flex">
+<div class="h-full bg-primary-container" style="width: 70%"></div>
+<div class="h-full bg-secondary-container" style="width: 20%"></div>
+<div class="h-full bg-outline-variant" style="width: 10%"></div>
+</div>
+</div>
+</div>
+<!-- Code Snippet -->
+<div class="code-container rounded-lg p-4 font-code-md text-code-md text-on-tertiary-fixed-variant card-border overflow-x-auto relative">
+<div class="absolute top-2 right-2 flex gap-1">
+<div class="w-2.5 h-2.5 rounded-full bg-error/50"></div>
+<div class="w-2.5 h-2.5 rounded-full bg-outline-variant"></div>
+<div class="w-2.5 h-2.5 rounded-full bg-success-green/50"></div>
+</div>
+<pre class="mt-2"><code><span class="text-primary-container">from</span> contextops.api.inspect <span class="text-primary-container">import</span> inspect_context
+
+<span class="text-tertiary opacity-50"># Analyze context before sending it to the LLM</span>
+result = <span class="text-secondary">inspect_context</span>(messages, archetype=<span class="text-secondary-container">"rag"</span>)
+
+<span class="text-primary-container">if</span> result.score &lt; 75:
+    <span class="text-primary-container">raise</span> SystemExit(result.recommendations)</code></pre>
+</div>
+</div>
+<!-- Decorative background elements -->
+<div class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[120%] h-[120%] bg-gradient-to-tr from-surface-dim/40 to-inverse-primary/10 rounded-full blur-3xl -z-10 pointer-events-none"></div>
+</div>
+</section>
+</main>
+<!-- Footer Component -->
+<footer class="mt-auto bg-surface-container-lowest dark:bg-surface-container-lowest border-t border-outline-variant/30 w-full py-16 px-margin-desktop flex flex-col md:flex-row justify-between items-center max-w-container-max mx-auto gap-8">
+<div class="flex flex-col items-center md:items-start gap-2">
+<div class="flex items-center gap-2">
+<img alt="ContextOps Logo Footer" class="h-6 w-6 rounded-sm grayscale opacity-80" src="./logo_gif.gif"/>
+<span class="text-headline-sm font-headline-sm font-bold text-primary dark:text-primary-fixed">ContextOps</span>
+</div>
+<p class="text-label-mono font-label-mono text-secondary dark:text-secondary-fixed">
+                 © 2026 ContextOps. Making LLM context observable, measurable, and testable.
+             </p>
+</div>
+<div class="flex flex-wrap justify-center md:justify-end gap-x-8 gap-y-4">
+<a class="text-body-md font-body-md text-on-surface-variant hover:text-primary transition-colors" href="https://github.com/Abhijeet777ui/contextops/blob/main/README.md">Documentation</a>
+<a class="text-body-md font-body-md text-on-surface-variant hover:text-primary transition-colors" href="https://github.com/Abhijeet777ui/contextops/blob/main/CHANGELOG.md">Changelog</a>
+<a class="text-body-md font-body-md text-on-surface-variant hover:text-primary transition-colors" href="https://github.com/Abhijeet777ui/contextops/blob/main/STABILITY.md">Stability Contract</a>
+<a class="text-body-md font-body-md text-on-surface-variant hover:text-primary transition-colors" href="https://github.com/Abhijeet777ui/contextops/blob/main/LICENSE">License</a>
+</div>
+</footer>
+</body></html>

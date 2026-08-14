@@ -46,3 +46,34 @@ experiments/*
 
 # Paper draft (not for public repo)
 paper/
+
+# Experiment results (generated data, large JSON files)
+exp_results/
+!exp_results/*.md
+
+# Generated agent / RAG context scripts (may contain API keys or local paths)
+scripts/extract_agent_context.py
+scripts/generate_massive_agent_context.py
+scripts/generate_hardcore_rag_context.py
+
+# Local experiment API key scripts (contain secrets)
+experiments/exp23_agent_token_savings.py
+experiments/exp24_rag_token_savings.py
+
+# Demo output files
+demo_output*.txt
+output*.txt
+test_render.txt
+test_duplicate.json
+
+# Meme video artifacts
+generate_meme_output.py
+
+# Presentation files (generated for demo)
+presentation/
+
+# Vercel deployment temp scripts
+.vercel-tmp/
+
+# Local tool caches
+.freebuff/
