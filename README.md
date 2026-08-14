@@ -80,6 +80,12 @@ Each penalty is capped, so no single problem can tank the score on its own:
 
 *(Add `--roast` for brutally honest commentary, or `--json-output` for CI parsing.)*
 
+### See it in action
+
+<div align="center">
+  <video src="https://contextops.vercel.app/demo.mp4" width="720" controls muted loop playsinline></video>
+</div>
+
 ## Why ContextOps exists
 
 Traditional software engineering has deterministic quality gates: compilers catch syntax errors, linters catch code smells, formatters enforce consistency. **LLM applications rarely have an equivalent layer for the context they stuff into a model.**
