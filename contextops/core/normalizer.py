@@ -10,7 +10,32 @@ Supports:
 
 from __future__ import annotations
 
+import json
 from contextops.core.models import ContextBundle, ContextItem, ContextType
+
+def _extract_message_content(msg: dict) -> str:
+    """Extract content from a message, including tool_calls arguments if present."""
+    content = msg.get("content") or ""
+    if not isinstance(content, str):
+        content = str(content)
+        
+    tool_calls_text = ""
+    tool_calls = msg.get("tool_calls")
+    if isinstance(tool_calls, list):
+        for tc in tool_calls:
+            if isinstance(tc, dict):
+                fn = tc.get("function") or {}
+                name = fn.get("name") or ""
+                args = fn.get("arguments") or ""
+                if not isinstance(args, str):
+                    try:
+                        args = json.dumps(args, ensure_ascii=False)
+                    except Exception:
+                        args = str(args)
+                if name or args:
+                    tool_calls_text += f"\n{name}\n{args}"
+                    
+    return (content + tool_calls_text).strip()
 
 
 # Maps OpenAI message roles to our ContextType enum
@@ -78,7 +103,7 @@ def _normalize_message_list(messages: list[dict]) -> ContextBundle:
             raise ValueError(f"Message at index {i} is not a dict: {type(msg).__name__}")
 
         role = msg.get("role", "user")
-        content = msg.get("content", "")
+        final_content = _extract_message_content(msg)
         context_type = _ROLE_MAP.get(role, ContextType.MESSAGE)
 
         # Extract source hint if available
@@ -86,7 +111,7 @@ def _normalize_message_list(messages: list[dict]) -> ContextBundle:
 
         item = ContextItem(
             type=context_type,
-            content=content if content else "",
+            content=final_content,
             source=source,
             metadata={"role": role, "index": i},
         )
@@ -132,7 +157,7 @@ def _normalize_structured_dict(data: dict) -> ContextBundle:
             role = msg.get("role", "user")
             items.append(ContextItem(
                 type=_ROLE_MAP.get(role, ContextType.MESSAGE),
-                content=msg.get("content", ""),
+                content=_extract_message_content(msg),
                 source=msg.get("source", f"message_{i}"),
                 metadata={"role": role, "index": i},
             ))
@@ -170,7 +195,7 @@ def _normalize_structured_dict(data: dict) -> ContextBundle:
                 metadata={k: v for k, v in mem.items() if k not in ("content", "source")},
             ))
 
-    # Tool outputs
+    # Tool outputs and definitions
     for i, tool in enumerate(data.get("tools", [])):
         if isinstance(tool, str):
             items.append(ContextItem(
@@ -179,13 +204,38 @@ def _normalize_structured_dict(data: dict) -> ContextBundle:
                 source=f"tool_{i}",
             ))
         elif isinstance(tool, dict):
-            # Tool outputs may use 'content' or 'output' as the text key
-            tool_content = tool.get("content", "") or tool.get("output", "")
+            is_definition = tool.get("type") == "function" and isinstance(tool.get("function"), dict)
+            
+            if is_definition:
+                fn = tool.get("function") or {}
+                name = fn.get("name") or ""
+                desc = fn.get("description") or ""
+                params = fn.get("parameters") or {}
+                
+                if not isinstance(params, str):
+                    try:
+                        params_str = json.dumps(params, ensure_ascii=False)
+                    except Exception:
+                        params_str = str(params)
+                else:
+                    params_str = params
+                    
+                tool_content = f"{name}\n{desc}\n{params_str}".strip()
+                source = fn.get("name") or f"tool_def_{i}"
+                metadata = {"role": "tool_definition"}
+            else:
+                # Fallback for non-definition tools (outputs)
+                tool_content = tool.get("content") or tool.get("output") or ""
+                if not isinstance(tool_content, str):
+                    tool_content = str(tool_content)
+                source = tool.get("source") or tool.get("name") or f"tool_{i}"
+                metadata = {k: v for k, v in tool.items() if k not in ("content", "source", "output", "name")}
+                
             items.append(ContextItem(
                 type=ContextType.TOOL,
                 content=tool_content,
-                source=tool.get("source", tool.get("name", f"tool_{i}")),
-                metadata={k: v for k, v in tool.items() if k not in ("content", "source", "output", "name")},
+                source=source,
+                metadata=metadata,
             ))
 
     return ContextBundle(items=items, archetype=payload_archetype)

@@ -25,6 +25,7 @@ def count_tokens(text: str, model: str = "gpt-4o") -> int:
     Returns:
         The number of tokens.
     """
+    text = text or ""
     try:
         encoding = tiktoken.encoding_for_model(model)
     except KeyError:

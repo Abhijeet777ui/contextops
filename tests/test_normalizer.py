@@ -456,3 +456,88 @@ class TestUnicodeEdgeCases:
         text = "line1\nline2\tindented\r\nwindows"
         bundle = normalize(text)
         assert bundle.items[0].content == text
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# REGRESSION TESTS
+# ═══════════════════════════════════════════════════════════════════════════
+
+class TestAgentTraces:
+    """Tests for agent trace structures like tool_calls and explicit nulls."""
+
+    def test_explicit_content_null_in_structured_dict(self):
+        """A dictionary with 'content': None must not crash."""
+        raw = {
+            "messages": [
+                {"role": "assistant", "content": None}
+            ]
+        }
+        bundle = normalize(raw)
+        assert bundle.items[0].content == ""
+
+    def test_tool_calls_arguments_parsed(self):
+        """Assistant messages with tool_calls must include name and arguments."""
+        raw = {
+            "messages": [
+                {
+                    "role": "assistant",
+                    "content": None,
+                    "tool_calls": [
+                        {
+                            "type": "function",
+                            "function": {
+                                "name": "write_file",
+                                "arguments": '{"path": "file.txt"}'
+                            }
+                        },
+                        {
+                            "type": "function",
+                            "function": {
+                                "name": "do_math",
+                                "arguments": {"a": 1, "b": 2}
+                            }
+                        }
+                    ]
+                }
+            ]
+        }
+        bundle = normalize(raw)
+        content = bundle.items[0].content
+        assert "write_file" in content
+        assert '{"path": "file.txt"}' in content
+        assert "do_math" in content
+        assert '{"a": 1, "b": 2}' in content or '{"a":1,"b":2}' in content.replace(" ", "")
+
+    def test_tools_array_definition_vs_output(self):
+        """Tools array must distinguish definitions and outputs properly."""
+        raw = {
+            "tools": [
+                {
+                    "type": "function",
+                    "function": {
+                        "name": "my_tool",
+                        "description": "does things",
+                        "parameters": {"type": "object", "properties": {}}
+                    }
+                },
+                {
+                    "name": "calc",
+                    "content": "42"
+                }
+            ]
+        }
+        bundle = normalize(raw)
+        assert len(bundle.items) == 2
+        
+        # First is definition
+        assert bundle.items[0].type == ContextType.TOOL
+        assert bundle.items[0].source == "my_tool"
+        assert bundle.items[0].metadata.get("role") == "tool_definition"
+        assert "does things" in bundle.items[0].content
+        assert "properties" in bundle.items[0].content
+        
+        # Second is output
+        assert bundle.items[1].type == ContextType.TOOL
+        assert bundle.items[1].source == "calc"
+        assert bundle.items[1].content == "42"
+        assert bundle.items[1].metadata.get("role") is None

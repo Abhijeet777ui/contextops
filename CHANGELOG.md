@@ -4,6 +4,13 @@ All notable changes to ContextOps will be documented in this file.
 
 This project adheres to [Semantic Versioning](https://semver.org/) as defined in [STABILITY.md](STABILITY.md).
 
+## [0.3.4] — 2026-08-16
+
+### Fixed
+
+- **Token Counting Crash**: Fixed a critical crash where `content: null` within a message would fail when counting tokens. It now falls back to an empty string.
+- **Agent Trace Token Tracking**: Correctly extract and count tokens for tool definitions (including parameters JSON schema) and tool-call arguments from OpenAI-style payloads.
+
 ## [0.2.0] — 2026-06-07
 
 ### Added
