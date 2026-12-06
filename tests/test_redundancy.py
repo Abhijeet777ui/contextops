@@ -1,5 +1,7 @@
 """Tests for the unified Redundancy Signal (RS) analyzer."""
 
+import hashlib
+
 from contextops.analyzers.redundancy import (
     analyze_redundancy,
     _compute_rs,
@@ -175,3 +177,168 @@ def test_findings_are_single_source_of_truth() -> None:
     assert wasted == expected_waste, (
         f"Wasted tokens ({wasted}) must equal sum of penalised finding waste ({expected_waste})"
     )
+
+
+def test_different_sources_with_equal_indices_are_not_adjacent() -> None:
+    bundle = ContextBundle(items=[
+        ContextItem(
+            type=ContextType.RETRIEVAL,
+            content="The retention policy requires records to be retained for seven years without exception. Retrieved copy zero.",
+            source="alpha.txt",
+            token_count=20,
+            metadata={"chunk_index": 0},
+        ),
+        ContextItem(
+            type=ContextType.RETRIEVAL,
+            content="The retention policy requires records to be retained for seven years without exception. Retrieved copy one.",
+            source="bravo.txt",
+            token_count=20,
+            metadata={"chunk_index": 0},
+        ),
+    ])
+
+    findings, wasted = analyze_redundancy(bundle)
+
+    assert findings[0].classification == RedundancyClassification.NEAR_DUPLICATE
+    assert wasted > 0
+
+
+def test_synthetic_chunk_names_do_not_establish_adjacency() -> None:
+    bundle = ContextBundle(items=[
+        ContextItem(
+            type=ContextType.RETRIEVAL,
+            content="The retention policy requires records to be retained for seven years without exception. Retrieved copy zero.",
+            source="chunk_0",
+            token_count=20,
+        ),
+        ContextItem(
+            type=ContextType.RETRIEVAL,
+            content="The retention policy requires records to be retained for seven years without exception. Retrieved copy one.",
+            source="chunk_1",
+            token_count=20,
+        ),
+    ])
+
+    findings, wasted = analyze_redundancy(bundle)
+
+    assert findings[0].classification == RedundancyClassification.NEAR_DUPLICATE
+    assert wasted > 0
+
+
+def test_zero_valued_same_source_index_is_valid_adjacency() -> None:
+    bundle = ContextBundle(items=[
+        ContextItem(
+            type=ContextType.RETRIEVAL,
+            content="Some text that overlaps heavily with the next chunk.",
+            source="document.txt",
+            token_count=20,
+            metadata={"index": 0},
+        ),
+        ContextItem(
+            type=ContextType.RETRIEVAL,
+            content="overlaps heavily with the next chunk. And more text.",
+            source="document.txt",
+            token_count=20,
+            metadata={"index": 1},
+        ),
+    ])
+
+    findings, wasted = analyze_redundancy(bundle)
+
+    assert findings[0].classification == RedundancyClassification.EXPECTED_OVERLAP
+    assert wasted == 0
+
+
+def test_candidate_generator_preserves_exact_and_adjacent_pairs() -> None:
+    from contextops.analyzers import redundancy
+    assert hasattr(redundancy, "generate_candidate_pairs")
+    duplicate = "Identical content used to verify candidate generation."
+    items = [
+        ContextItem(type=ContextType.RETRIEVAL, content=duplicate, source="a.txt"),
+        ContextItem(type=ContextType.RETRIEVAL, content=duplicate, source="b.txt"),
+        ContextItem(type=ContextType.RETRIEVAL, content="Completely unrelated information about astronomy.", source="c.txt"),
+    ]
+
+    candidates, exact_pairs = redundancy.generate_candidate_pairs(items)
+
+    assert exact_pairs == {(0, 1)}
+    assert {(0, 1), (1, 2)} == candidates
+
+
+def test_candidate_generation_caches_identical_content_signatures(monkeypatch) -> None:
+    from contextops.analyzers import redundancy
+
+    original_signature = redundancy._minhash_signature
+    calls = []
+
+    def counted_signature(text, num_hashes=90):
+        calls.append(text)
+        return original_signature(text, num_hashes=num_hashes)
+
+    monkeypatch.setattr(redundancy, "_minhash_signature", counted_signature)
+    duplicate = "Identical retention guidance requires every record to remain archived for seven years."
+    unique = "Independent astronomy guidance describes orbital observations around distant planetary bodies."
+    items = [
+        ContextItem(type=ContextType.RETRIEVAL, content=duplicate, source="a.txt"),
+        ContextItem(type=ContextType.RETRIEVAL, content=duplicate, source="b.txt"),
+        ContextItem(type=ContextType.RETRIEVAL, content=unique, source="c.txt"),
+    ]
+
+    redundancy.generate_candidate_pairs(items)
+
+    assert calls == [duplicate, unique]
+
+
+def test_strict_analysis_reuses_signatures_across_candidate_pairs(monkeypatch) -> None:
+    from contextops.analyzers import redundancy
+
+    original_signature = redundancy._minhash_signature
+    calls = []
+
+    def counted_signature(text, num_hashes=90):
+        calls.append(text)
+        return original_signature(text, num_hashes=num_hashes)
+
+    monkeypatch.setattr(redundancy, "_minhash_signature", counted_signature)
+    contents = [
+        "Policy alpha requires every retention record to remain archived for seven years.",
+        "Policy beta requires every retention record to remain archived for five years.",
+        "Policy gamma describes a separate astronomy archive for orbital observations.",
+    ]
+    items = [
+        ContextItem(type=ContextType.RETRIEVAL, content=content, source=f"doc_{index}", token_count=20)
+        for index, content in enumerate(contents)
+    ]
+
+    redundancy.analyze_redundancy(ContextBundle(items=items), strict_semantic=True)
+
+    assert calls == contents
+
+
+def test_minhash_signatures_match_salted_md5_reference_on_varied_text() -> None:
+    from contextops.analyzers.redundancy import _minhash_signature
+
+    texts = [
+        "",
+        "short text",
+        "The retention policy requires records to remain archived for seven years without exception.",
+        "Unicode café naïve résumé text with enough additional words to construct a deterministic signature.",
+        "Whitespace\nand punctuation! " * 20,
+        "0123456789" * 100,
+    ]
+
+    for text in texts:
+        normalized = text.lower().strip()
+        if len(normalized) < 50:
+            expected = []
+        else:
+            shingles = {normalized[index:index + 3] for index in range(len(normalized) - 2)}
+            expected = [
+                min(
+                    int(hashlib.md5(f"{hash_index}_{shingle}".encode()).hexdigest()[:8], 16)
+                    for shingle in shingles
+                )
+                for hash_index in range(90)
+            ]
+
+        assert _minhash_signature(text) == expected

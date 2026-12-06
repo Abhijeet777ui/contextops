@@ -22,7 +22,7 @@ ContextOps is a **deterministic, embedding-free linter for the context you send 
 - **findings** that point at the specific offending chunks
 - **actionable recommendations** with estimated token savings
 
-No LLM calls. No embeddings. No API keys. No network. The same input always produces the same output, which is what makes it safe to wire into CI.
+No LLM calls. No embeddings. No API keys. No analysis-time network calls after the tokenizer encoding is cached. The same input always produces the same output, which is what makes it safe to wire into CI.
 
 > **Think of it as ESLint for LLM context.**
 
@@ -296,7 +296,7 @@ A full end-to-end RAG demo lives in [`examples/quickstart_rag.py`](./examples/qu
 
 ## Archetype profiles
 
-Archetypes adjust structural thresholds for your use case. The global 0–100 score is never affected — only which warnings fire.
+Archetypes adjust structural thresholds and the concentration multiplier for your use case. They do not change the four-axis scoring formula, but they can change penalties and therefore the final 0–100 score.
 
 | Profile | When to use | Retrieval | System | Memory | Tool |
 |---------|-------------|-----------|--------|--------|------|
@@ -310,7 +310,7 @@ Archetypes adjust structural thresholds for your use case. The global 0–100 sc
 
 ## ContextBench: the benchmark
 
-[ContextBench](./ContextBench) is a **1,500-sample benchmark for evaluating the structural integrity of context windows**, the first benchmark of its kind.
+[ContextBench](./ContextBench) is a **1,500-sample benchmark for evaluating the structural integrity of context windows**.
 
 ### Why it exists
 
@@ -320,7 +320,7 @@ ContextBench evaluates that layer. The question is not "did the model answer cor
 
 ### Evaluator-agnostic by design
 
-This is the critical design decision: **ContextBench is not coupled to ContextOps.** Each sample carries ground-truth `expected_properties`, for example:
+This is the critical design decision: **ContextBench is not coupled to ContextOps.** Each sample carries generator-authored `expected_properties`, for example:
 
 ```json
 "ground_truth": {
@@ -334,11 +334,11 @@ This is the critical design decision: **ContextBench is not coupled to ContextOp
 }
 ```
 
-Any evaluator can be scored against these labels objectively: flagging redundancy where `contains_redundancy` is `false` is a false positive, missing a declared failure mode is a false negative. That makes the benchmark fair ground for static analyzers, heuristic scorers, observability platforms, LLM-as-a-judge pipelines, and academic frameworks alike, with no built-in bias toward ContextOps' own scoring engine. ContextOps is *validated against* ContextBench, but the benchmark stands on its own: anyone can build a competing analyzer and evaluate it on the same dataset.
+Any evaluator can be compared against these labels: flagging redundancy where `contains_redundancy` is `false` is a false positive, and missing a declared failure mode is a false negative. The labels are generated construct definitions, not independent human annotations. The benchmark is not coupled to ContextOps, and competing analyzers can be evaluated on the same samples.
 
 ### What's in v1
 
-Five categories, 300 samples each, built on domain-grounded enterprise data (legal contracts, stack traces, SQL dumps, clinical notes, Jira histories...) rather than synthetic filler:
+Five categories, 300 samples each, synthesized from enterprise-style domain templates (legal contracts, stack traces, SQL dumps, clinical notes, Jira histories):
 
 | Category | What it tests |
 |----------|---------------|
@@ -360,11 +360,11 @@ A benchmark is what turns an idea into a discipline. Without one, "context optim
 
 **[View the Leaderboard →](https://Abhijeet777ui.github.io/contextops/)**
 
-## Requirements & guarantees
+## Requirements & targets
 
 - **Python 3.10+**, with exactly two runtime dependencies: [`tiktoken`](https://pypi.org/project/tiktoken/) (token counting) and [`click`](https://pypi.org/project/click/) (CLI).
 - **Deterministic:** same input, same score, every time. Enforced by a chaos test suite on every commit.
-- **Fast:** `< 2s` for 5k tokens, `< 5s` for 20k, `< 10s` for 50k.
+- **Performance targets:** `< 2s` for 5k tokens, `< 5s` for 20k, and `< 10s` for 50k. The test suite currently enforces `< 2s` for a 5k fixture and `< 15s` for a 20k generated fixture; larger payloads should be measured for the deployment environment.
 - **Local-only telemetry:** opt in with `CONTEXTOPS_TELEMETRY=1`; scores are written to `~/.contextops/telemetry.jsonl` and never leave your machine.
 
 The formal versioning, schema, and determinism contract is in [STABILITY.md](./STABILITY.md).

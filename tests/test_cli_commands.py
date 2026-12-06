@@ -1,4 +1,7 @@
+import json
+
 from click.testing import CliRunner
+from contextops import __version__
 from contextops.cli.main import cli
 
 
@@ -36,3 +39,24 @@ def test_telemetry_log_command():
     runner = CliRunner()
     result = runner.invoke(cli, ["telemetry", "log"])
     assert result.exit_code == 0
+
+
+def test_version_matches_package():
+    runner = CliRunner()
+    result = runner.invoke(cli, ["--version"])
+    assert result.exit_code == 0
+    assert __version__ in result.output
+
+
+def test_inspect_does_not_label_active_density_as_shadow(tmp_path):
+    context_file = tmp_path / "context.json"
+    context_file.write_text(
+        json.dumps({"system": "Answer with the supplied evidence."}),
+        encoding="utf-8",
+    )
+    runner = CliRunner()
+    result = runner.invoke(cli, ["inspect", str(context_file)])
+
+    assert result.exit_code == 0
+    assert "does not affect the score" not in result.output
+    assert "Shadow Metrics" not in result.output

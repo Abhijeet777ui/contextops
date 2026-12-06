@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from contextops import __version__
 from contextops.core.models import AnalysisResult
 
 # Use CONTEXTOPS_TELEMETRY=1 or TELEMETRY_ENABLED=1 to enable.
@@ -93,7 +94,7 @@ def record_event(result: AnalysisResult) -> None:
             "total_tokens": result.token_breakdown.total_tokens,
             "wasted_tokens": result.token_breakdown.wasted_tokens,
             "ci_status": "PASS" if result.score > 0 else "FAIL", # Simplistic CI status
-            "version": "0.3.0", # TODO: dynamic version
+            "version": __version__,
             "top_findings": top_findings,
         }
 

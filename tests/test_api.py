@@ -19,6 +19,7 @@ import math
 
 import pytest
 
+from contextops import __version__
 from contextops.api.inspect import inspect_context
 from contextops.core.config import ContextOpsConfig
 from contextops.core.models import AnalysisResult
@@ -221,7 +222,14 @@ class TestSerialization:
         result = inspect_context("test content")
         d = result.to_dict()
         assert "density_signal" in d
-        assert "density_effect" in d
+        assert d["density_effect"] == "active"
+
+    def test_density_effect_matches_active_scoring(self):
+        """Density is part of the score, so serialized metadata must not call it shadow-only."""
+        result = inspect_context("short text")
+        d = result.to_dict()
+        assert d["score_breakdown"]["density_penalty"] == result.score_breakdown.density_penalty
+        assert d["density_effect"] == "active"
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -344,6 +352,11 @@ class TestConfigPassthrough:
         result = inspect_context("test", config=config)
         assert result.mode == "custom"
 
+    def test_result_reports_package_version(self):
+        result = inspect_context("test")
+
+        assert result.metadata["version"] == __version__
+
 
 # ═══════════════════════════════════════════════════════════════════════════
 # DETERMINISM — same input, same output, every time
@@ -370,3 +383,31 @@ class TestAPIDeterminism:
         assert r1.score_breakdown.density_penalty == r2.score_breakdown.density_penalty
         assert r1.score_breakdown.structure_penalty == r2.score_breakdown.structure_penalty
         assert r1.score_breakdown.concentration_penalty == r2.score_breakdown.concentration_penalty
+
+    def test_same_dict_same_json_with_redundancy(self):
+        data = {
+            "system": "Answer using the supplied documents.",
+            "messages": [{"role": "user", "content": "Summarise the policy."}],
+            "chunks": [
+                {"content": "The retention policy requires all records to be retained for seven years.", "source": "doc_a"},
+                {"content": "The retention policy requires all records to be retained for seven years.", "source": "doc_b"},
+            ],
+        }
+
+        r1 = inspect_context(data).to_dict()
+        r2 = inspect_context(data).to_dict()
+
+        assert r1["findings"]["redundancy"]
+        assert r1 == r2
+
+    def test_duplicate_items_have_distinct_deterministic_ids(self):
+        data = {
+            "chunks": [
+                {"content": "Identical retrieval content for identity checking.", "source": "doc_a"},
+                {"content": "Identical retrieval content for identity checking.", "source": "doc_b"},
+            ],
+        }
+
+        finding = inspect_context(data).to_dict()["findings"]["redundancy"][0]
+
+        assert finding["item_a"] != finding["item_b"]

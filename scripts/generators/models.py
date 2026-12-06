@@ -5,7 +5,7 @@ from typing import List, Dict, Any, Optional
 class ContextData:
     system_prompt: str = ""
     messages: List[Dict[str, str]] = field(default_factory=list)
-    retrieval_chunks: List[str] = field(default_factory=list)
+    retrieval_chunks: List[Any] = field(default_factory=list)
     tool_outputs: List[str] = field(default_factory=list)
     memory: List[str] = field(default_factory=list)
 
@@ -15,6 +15,8 @@ class ExpectedProperties:
     contains_density_bloat: bool = False
     contains_structure_imbalance: bool = False
     contains_source_concentration: bool = False
+    structural_detection_expected: Optional[bool] = None
+    evaluation_target: str = "global_chs"
 
 @dataclass
 class GroundTruth:

@@ -1,6 +1,6 @@
 # ContextOps — Complete Project Documentation
 
-> **Version:** 0.3.3 (Production Ready) | **License:** Sustainable Use License
+> **Version:** 1.0.0 | **License:** Sustainable Use License
 
 ---
 
@@ -46,7 +46,7 @@ Most AI applications blindly stuff data into the prompt window, causing:
 | **Lost-in-the-Middle** | The model ignores the actual instruction buried under retrieval noise |
 | **No visibility** | Developers have zero way to measure context quality in automated testing |
 
-ContextOps gives you this visibility with **zero LLM calls, zero embeddings, zero API keys**, and a guaranteed performance of <2 seconds for payloads up to 5,000 tokens.
+ContextOps gives you this visibility with **zero LLM calls, zero embeddings, zero API keys**, and a target of <2 seconds for payloads up to 5,000 tokens on development hardware.
 
 ---
 
@@ -56,7 +56,7 @@ ContextOps is built on four non-negotiable design principles:
 
 1. **Deterministic**: The same input always produces the exact same score, on any machine, at any time. No randomness.
 2. **Embedding-free**: Zero dependency on ML models, GPUs, or inference APIs. The entire engine is pure Python math.
-3. **CI-safe**: Guaranteed `<10s` for 50k-token payloads. Works offline. Exit-code driven for automated pipelines.
+3. **CI-safe**: Works offline and is exit-code driven for automated pipelines. Current regression tests enforce `<2s` for a 5k fixture and `<15s` for a 20k generated fixture.
 4. **Structurally-scoped**: It measures architectural bloat — not semantic quality, not reasoning correctness, not output truth.
 
 ---
@@ -73,7 +73,7 @@ To verify the installation and see a live demo with the Roast Engine:
 contextops demo
 ```
 
-**Dependencies:** Only `click` (for CLI) and the Python standard library. No GPU, no network, no external API keys required.
+**Dependencies:** `tiktoken` (token counting) and `click` (CLI). No GPU, external API keys, or analysis-time services are required; the first use of a tokenizer encoding may download and cache it locally.
 
 ---
 
@@ -232,7 +232,7 @@ waste_penalty_ratio = 1 - exp(-0.001 × wasted_tokens)   ← exponential curve
 | `REDUNDANT_CONTEXT` | ✅ Full penalty | High similarity between independent sources |
 | `EXACT_DUPLICATE` | ✅ Full penalty | Byte-for-byte identical items |
 | `NEAR_DUPLICATE` | ✅ Full penalty | Extremely high overlap |
-| `EXPECTED_OVERLAP` | ⚠️ 20% of full | Adjacent chunks from the same source (expected) |
+| `EXPECTED_OVERLAP` | ❌ No penalty | Same source with explicit adjacent chunk indices |
 | `BOILERPLATE` | ❌ No penalty | Both items are boilerplate instructions |
 
 > [!NOTE]
@@ -668,7 +668,7 @@ chain = chain.with_config(ContextOps.langchain_config(mode="block", min_score=80
 
 ## 10. Archetype Profiles
 
-Archetypes let ContextOps intelligently suppress irrelevant warnings for your specific use case. The **global 0–100 score is never corrupted** — archetypes only adjust the structural thresholds.
+Archetypes adjust structural thresholds and the concentration multiplier for a use case. They do not change the four-axis scoring formula, but because they change thresholds and weights they can change penalties and therefore the final 0–100 score.
 
 | Profile | When to Use | Retrieval Limit | System Limit | Memory Limit | Tool Limit |
 |---------|-------------|----------------|--------------|--------------|------------|
@@ -1118,13 +1118,15 @@ Given the same input:
 
 > **The Golden Rule:** If the same `ContextBundle` input produces a different score after an update, that update MUST be a major version bump.
 
-### Performance Guarantees
+### Performance Targets
 
-| Payload Size | Max Execution Time |
-|-------------|-------------------|
-| ≤ 5,000 tokens | < 2 seconds |
-| ≤ 20,000 tokens | < 5 seconds |
-| ≤ 50,000 tokens | < 10 seconds |
+These are engineering targets, not a universal latency SLA. Times exclude first-time tokenizer download and are machine-dependent.
+
+| Payload Size | Target | Current Regression Bound |
+|---|---|---|
+| ≤ 5,000 tokens | < 2 seconds | < 2 seconds |
+| ≤ 20,000 tokens | < 5 seconds | < 15 seconds |
+| ≤ 50,000 tokens | < 10 seconds | Not currently enforced |
 
 ### What Is NOT Guaranteed
 

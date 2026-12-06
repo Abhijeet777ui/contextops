@@ -109,7 +109,7 @@ Input (JSON / dict / list / str)
   Analyzers  (contextops/analyzers/)
    ├── tokens.py        — token counting per type
    ├── redundancy.py    — LSH + Jaccard deduplication
-   ├── density.py       — format overhead / entropy compression (shadow metric)
+   ├── density.py       — format overhead / entropy compression (active metric)
    └── structure.py     — context type ratio analysis
         │
         ▼

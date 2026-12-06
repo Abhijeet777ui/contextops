@@ -17,6 +17,7 @@ from pathlib import Path
 
 import click
 
+from contextops import __version__
 from contextops.api.inspect import inspect_context
 from contextops.api.stability import run_stability_report
 from contextops.api.diff import diff_contexts
@@ -63,7 +64,7 @@ def _build_config(
 
 
 @click.group()
-@click.version_option(version="0.1.0", prog_name="contextops")
+@click.version_option(version=__version__, prog_name="contextops")
 def cli() -> None:
     """ContextOps — Context observability for LLM applications."""
     pass

@@ -6,6 +6,7 @@ from unittest.mock import patch, mock_open
 
 import pytest
 
+from contextops import __version__
 from contextops.core.models import AnalysisResult, ScoreBreakdown, TokenBreakdown
 from contextops.core.telemetry import record_event, read_events
 
@@ -62,6 +63,7 @@ def test_telemetry_writes_event_when_enabled(dummy_result, mock_telemetry_file):
             assert data["score_delta"] is None
             assert data["archetype"] == "general"
             assert data["total_tokens"] == 1000
+            assert data["version"] == __version__
             assert "low_density" in data["top_findings"]
 
 

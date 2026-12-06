@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "contextops"
-version = "0.3.4"
+version = "1.0.0"
 description = "Deterministic context linter for LLM applications — analyze, score, and optimize your LLM context payloads."
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -40,6 +40,9 @@ dependencies = [
 dev = [
     "pytest>=7.0",
     "pytest-cov",
+]
+experiments = [
+    "datasketch==2.0.0",
 ]
 
 [project.urls]

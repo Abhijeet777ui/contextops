@@ -375,7 +375,7 @@ without manually curating datasets.
 
 Every sample includes mutation metadata recording exactly how it was synthesized.
 
-This guarantees full reproducibility for research.
+This supports deterministic regeneration when the generator revision, source commit, dependency versions, configuration, and split hashes are pinned. Mutation metadata alone does not guarantee reproducibility.
 
 ---
 

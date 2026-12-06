@@ -161,20 +161,32 @@ def _minhash_signature(text: str, num_hashes: int = 90) -> list[int]:
         return []
         
     # Generate 3-character shingles
-    shingles = set(text[i:i+3] for i in range(len(text) - 2))
+    shingles = {text[i:i+3].encode() for i in range(len(text) - 2)}
     if not shingles:
         return []
-    
+
     sig = []
+    md5 = hashlib.md5
     for i in range(num_hashes):
-        min_h = float('inf')
-        for s in shingles:
-            # Deterministic hash: MD5 of salt + shingle
-            h = int(hashlib.md5(f"{i}_{s}".encode()).hexdigest()[:8], 16)
+        salt = f"{i}_".encode()
+        min_h = 0x100000000
+        for shingle in shingles:
+            h = int.from_bytes(md5(salt + shingle).digest()[:4], "big")
             if h < min_h:
                 min_h = h
         sig.append(min_h)
     return sig
+
+
+def _get_minhash_signatures(items: list[ContextItem]) -> list[list[int]]:
+    signatures_by_content: dict[str, list[int]] = {}
+    signatures = []
+    for item in items:
+        if item.content not in signatures_by_content:
+            signatures_by_content[item.content] = _minhash_signature(item.content, num_hashes=90)
+        signatures.append(signatures_by_content[item.content])
+    return signatures
+
 
 def _minhash_similarity(sig_a: list[int], sig_b: list[int]) -> float:
     """Compute Jaccard similarity estimate from MinHash signatures."""
@@ -186,7 +198,8 @@ def _minhash_similarity(sig_a: list[int], sig_b: list[int]) -> float:
 def _compute_rs(
     item_a: ContextItem,
     item_b: ContextItem,
-    strict_semantic: bool = False
+    strict_semantic: bool = False,
+    minhash_signatures: tuple[list[int], list[int]] | None = None,
 ) -> tuple[float, bool]:
     """
     Compute the unified Redundancy Signal RS(i,j) in [0, 1].
@@ -216,9 +229,12 @@ def _compute_rs(
     # If opt-in strict semantic mode is enabled, evaluate MinHash similarity
     # to catch adversarial paraphrasing (Semantic DoS bypass).
     if strict_semantic:
-        sig_a = _minhash_signature(item_a.content)
-        sig_b = _minhash_signature(item_b.content)
-        
+        if minhash_signatures is None:
+            sig_a = _minhash_signature(item_a.content)
+            sig_b = _minhash_signature(item_b.content)
+        else:
+            sig_a, sig_b = minhash_signatures
+
         # Only compare if both items were long enough to generate signatures
         if sig_a and sig_b:
             mh_sim = _minhash_similarity(sig_a, sig_b)
@@ -244,21 +260,22 @@ def _is_adjacent_source(item_a: ContextItem, item_b: ContextItem) -> bool:
     Adjacent chunks from the same document are expected to overlap.
     This prevents false positives in RAG pipelines with sliding windows.
     """
-    if not item_a.source or not item_b.source:
+    if not item_a.source or not item_b.source or item_a.source != item_b.source:
         return False
 
-    idx_a = item_a.metadata.get("index") or item_a.metadata.get("chunk_index")
-    idx_b = item_b.metadata.get("index") or item_b.metadata.get("chunk_index")
+    idx_a = item_a.metadata.get("index")
+    if idx_a is None:
+        idx_a = item_a.metadata.get("chunk_index")
+    idx_b = item_b.metadata.get("index")
+    if idx_b is None:
+        idx_b = item_b.metadata.get("chunk_index")
 
-    if idx_a is not None and idx_b is not None:
-        try:
-            return abs(int(idx_a) - int(idx_b)) <= 1
-        except (ValueError, TypeError):
-            pass
-
-    base_a = _get_source_base(item_a.source)
-    base_b = _get_source_base(item_b.source)
-    return base_a == base_b and item_a.source != item_b.source
+    if idx_a is None or idx_b is None:
+        return False
+    try:
+        return abs(int(idx_a) - int(idx_b)) <= 1
+    except (ValueError, TypeError):
+        return False
 
 
 def _is_boilerplate(item: ContextItem) -> bool:
@@ -319,6 +336,58 @@ def _get_rs_modifier(classification: RedundancyClassification) -> float:
     return 1.0
 
 
+def generate_candidate_pairs(
+    items: list[ContextItem],
+    strict_semantic: bool = False,
+    signatures: list[list[int]] | None = None,
+) -> tuple[set[tuple[int, int]], set[tuple[int, int]]]:
+    candidates = set()
+    exact_duplicate_pairs = set()
+
+    hash_buckets = {}
+    for item_idx, item in enumerate(items):
+        if not item.content.strip():
+            continue
+        h = _content_hash(item.content)
+        if h in hash_buckets:
+            for matching_idx in hash_buckets[h]:
+                pair = (matching_idx, item_idx) if matching_idx < item_idx else (item_idx, matching_idx)
+                exact_duplicate_pairs.add(pair)
+                candidates.add(pair)
+        hash_buckets.setdefault(h, []).append(item_idx)
+
+    if strict_semantic:
+        inverted_index: dict[str, list[int]] = {}
+        for item_idx, item in enumerate(items):
+            tokens = _tokenize_words(item.content)
+            for token in tokens:
+                if token not in inverted_index:
+                    inverted_index[token] = []
+                for matching_idx in inverted_index[token]:
+                    pair = (matching_idx, item_idx) if matching_idx < item_idx else (item_idx, matching_idx)
+                    candidates.add(pair)
+                inverted_index[token].append(item_idx)
+    else:
+        if signatures is None:
+            signatures = _get_minhash_signatures(items)
+        for band_idx in range(30):
+            bucket: dict[tuple[int, ...], list[int]] = {}
+            for item_idx, sig in enumerate(signatures):
+                if not sig:
+                    continue
+                band_tuple = tuple(sig[band_idx * 3 : (band_idx + 1) * 3])
+                if band_tuple in bucket:
+                    for matching_idx in bucket[band_tuple]:
+                        pair = (matching_idx, item_idx) if matching_idx < item_idx else (item_idx, matching_idx)
+                        candidates.add(pair)
+                bucket.setdefault(band_tuple, []).append(item_idx)
+
+    for i in range(len(items) - 1):
+        candidates.add((i, i + 1))
+
+    return candidates, exact_duplicate_pairs
+
+
 # ── Main entry point ─────────────────────────────────────────────────────
 
 def analyze_redundancy(
@@ -352,60 +421,11 @@ def analyze_redundancy(
 
     findings: list[RedundancyFinding] = []
     items = bundle.items
-
-    # ── 1. Candidate Generation (O(N)) ──────────────────────────────────────
-    candidates = set()
-    exact_duplicate_pairs = set()
-
-    # Hash-based exact duplicate pre-pass
-    hash_buckets = {}
-    for item_idx, item in enumerate(items):
-        if not item.content.strip():
-            continue
-        h = _content_hash(item.content)
-        if h in hash_buckets:
-            for matching_idx in hash_buckets[h]:
-                pair = (matching_idx, item_idx) if matching_idx < item_idx else (item_idx, matching_idx)
-                exact_duplicate_pairs.add(pair)
-                candidates.add(pair)
-        hash_buckets.setdefault(h, []).append(item_idx)
-
-    if strict_semantic:
-        # EXACT TOKEN INVERTED INDEX PATH
-        # Guarantees 100% exact Jaccard recall for security-sensitive paths.
-        inverted_index: dict[str, list[int]] = {}
-        for item_idx, item in enumerate(items):
-            tokens = _tokenize_words(item.content)
-            for token in tokens:
-                if token not in inverted_index:
-                    inverted_index[token] = []
-                for matching_idx in inverted_index[token]:
-                    # Keep pairs sorted (lower_idx, higher_idx)
-                    pair = (matching_idx, item_idx) if matching_idx < item_idx else (item_idx, matching_idx)
-                    candidates.add(pair)
-                inverted_index[token].append(item_idx)
-    else:
-        # FAST LSH PATH
-        # 30 bands of 3 hashes for ~98% recall at 50% true Jaccard similarity.
-        signatures = [_minhash_signature(item.content, num_hashes=90) for item in items]
-        for band_idx in range(30):
-            bucket: dict[tuple[int, ...], list[int]] = {}
-            for item_idx, sig in enumerate(signatures):
-                if not sig:
-                    continue  # Skip ultra-short items
-                band_tuple = tuple(sig[band_idx * 3 : (band_idx + 1) * 3])
-                if band_tuple in bucket:
-                    for matching_idx in bucket[band_tuple]:
-                        pair = (matching_idx, item_idx) if matching_idx < item_idx else (item_idx, matching_idx)
-                        candidates.add(pair)
-                bucket.setdefault(band_tuple, []).append(item_idx)
-
-    # Always add adjacent items (sliding window fallback)
-    for i in range(len(items) - 1):
-        candidates.add((i, i + 1))
-
-    # Sort for deterministic evaluation order
-    pairs_to_check = sorted(list(candidates))
+    signatures = _get_minhash_signatures(items)
+    candidates, exact_duplicate_pairs = generate_candidate_pairs(
+        items, strict_semantic=strict_semantic, signatures=signatures
+    )
+    pairs_to_check = sorted(candidates)
 
     # ── 2. Pairwise Evaluation ─────────────────────────────────────────────
     for i_idx, j_idx in pairs_to_check:
@@ -424,7 +444,12 @@ def analyze_redundancy(
             classification = RedundancyClassification.EXACT_DUPLICATE
         else:
             # Compute the unified RS signal.
-            rs, minhash_dominant = _compute_rs(item_a, item_b, strict_semantic=strict_semantic)
+            rs, minhash_dominant = _compute_rs(
+                item_a,
+                item_b,
+                strict_semantic=strict_semantic,
+                minhash_signatures=(signatures[i_idx], signatures[j_idx]),
+            )
 
             # Below the minimum RS floor → not a meaningful overlap.
             # Topic overlap might be as low as 0.25, so we need to classify to check.

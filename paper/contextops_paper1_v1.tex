@@ -1,0 +1,656 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\usepackage{microtype}
+\usepackage{xcolor}
+\setlength{\emergencystretch}{2em}
+\usepackage{hyperref}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue!50!black,
+  citecolor=blue!50!black,
+  urlcolor=blue!50!black
+}
+
+\newcommand{\CHS}{\mathrm{CHS}}
+\newcommand{\RS}{\mathrm{RS}}
+
+\title{\textbf{ContextOps: Deterministic Structural Analysis of\\LLM Context Payloads}}
+\author{Abhijeet Baug\\\texttt{abhijeetbaug777@gmail.com}}
+\date{Preprint, December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+LLM applications assemble context from instructions, retrieved passages, memory, messages, and tool outputs. The resulting payload can contain structural inefficiencies even when retrieval relevance and model outputs are evaluated separately. We present ContextOps, a source-available, model-inference-free analyzer that normalizes a payload into typed items and reports four deterministic heuristic signals: lexical redundancy, structural density, context-type imbalance, and source concentration. The system provides position-aware item identities, decomposed penalties, stable serialized findings, and a redundancy engine combining exact hashing, character-trigram MinHash candidate generation, adjacency fallback, and provenance-aware overlap exemptions.
+
+We distinguish three evaluation targets that are often conflated: targeted redundancy findings, preservation of exhaustive pairwise results, and global Context Health Score threshold detection. In an audit of 1,500 generated payloads from a frozen source fingerprint, independent normalization and repeated analysis produced zero full-JSON mismatches. On 45 token-matched ContextBench v2 development pairs, exact-duplicate and strongly lexical near-duplicate treatments produced targeted redundancy signals in 9/9 cases each, while all 45 matched controls produced no actionable redundancy findings. A single evaluation of the locked 60-pair test split reproduced those targeted results at 12/12 each; all 60 matched controls produced zero targeted or actionable signals, while semantic paraphrases produced 2/12 targeted signals. Real-text development pilots recovered all actionable exhaustive-RS reference pairs on controlled SQuAD, MS MARCO, and NFCorpus collections, but required candidate sets covering 22.85--59.63\% of all pairs and did not demonstrate an efficiency advantage. Global CHS detection was substantially weaker than targeted detection, and a boilerplate manipulation exposed a density-penalty validity problem. These results support deterministic structural diagnostics and controlled lexical detection; they do not establish independent real-world accuracy, general downstream-quality prediction, unconditional linear scaling, or production security effectiveness.
+\end{abstract}
+
+\section{Introduction}
+
+Retrieval-augmented generation and agent systems construct model inputs from heterogeneous components. Evaluation commonly focuses on retrieval relevance, answer correctness, faithfulness, or model behavior after inference. These are essential measures, but they do not directly describe how the input payload itself is assembled. A payload can contain exact copies, strongly overlapping passages, excessive formatting, imbalanced component allocations, or heavy concentration on one source even when every included passage is relevant.
+
+ContextOps treats the assembled payload as an artifact for static analysis. It does not ask whether a statement is true, whether a passage answers a query, or whether a model will produce a good response. Instead, it computes deterministic structural diagnostics before inference. The design analogy is a linter: a linter can identify suspicious program structure without executing the program, but its findings require interpretation and do not replace tests.
+
+The present manuscript deliberately narrows earlier claims. Its primary contributions are:
+\begin{enumerate}[leftmargin=*]
+  \item a normalized representation for heterogeneous context payloads, with deterministic position-aware item identities and a stable JSON artifact;
+  \item four explicitly specified, independently computed structural heuristics with decomposed penalties and documented limitations;
+  \item a lexical redundancy pipeline that separates candidate generation, pair classification, expected-overlap handling, and waste-pressure scoring;
+  \item a reproducibility-oriented evaluation design using pinned public-data revisions, dataset hashes, matched controls, candidate-rate reporting, and negative results.
+\end{enumerate}
+
+The paper does not claim that the four signals are statistically orthogonal, that the Context Health Score is a universal measure of context quality, or that structural penalties predict downstream model performance. Those questions require different evidence.
+
+\section{Scope and Related Work}
+
+\subsection{Input-side analysis and output evaluation}
+
+RAG evaluation commonly measures retrieval quality, grounding, answer relevance, or faithfulness \cite{lewis2020retrieval,karpukhin2020dense,es2023ragas}. Long-context evaluations measure model behavior under challenging input layouts \cite{liu2023lost,hsieh2024ruler}. ContextOps instead analyzes the payload before model execution. Its signals are complementary to output evaluation rather than substitutes for it.
+
+Context compression systems transform prompts to reduce inference cost \cite{jiang2023llmlingua,xu2023recomp,li2023selective}. ContextOps does not perform compression. It identifies structural conditions that may motivate inspection or transformation. A compression system remains responsible for preserving evidence and task-relevant information.
+
+\subsection{Near-duplicate detection}
+
+ContextOps uses established resemblance and locality-sensitive hashing ideas \cite{broder1997resemblance,indyk1998approximate}. MinHash banding supplies candidate pairs; it is not itself a semantic duplicate classifier. We therefore report candidate recall and candidate-pair rate separately from final pair-classification behavior. Exact hashing and SimHash \cite{charikar2002similarity} provide additional reference points. Datasketch deduplication of training corpora is also related in mechanism but different in scope: corpus-level deduplication removes records before model training \cite{lee2022deduplicating,abbas2023semdedup}, whereas ContextOps reports request-time structural diagnostics without mutating the payload. A Datasketch implementation is used as an experiment-only baseline rather than a core dependency.
+
+\subsection{Static analysis as a design analogy}
+
+The architectural analogy to software static analysis is deliberate \cite{johnson1978lint}. ContextOps checks machine-readable invariants such as deterministic serialization and score boundedness. These tests establish implementation properties, not semantic validity. Repeatability, reproducibility, and construct validity are treated as separate claims.
+
+\subsection{Explicit non-goals}
+
+The analyzer does not evaluate factual correctness, retrieval relevance, prompt intent, hallucination, reasoning quality, temporal freshness, or output correctness. It does not provide general semantic paraphrase detection. Adversarial security evaluation and downstream model-quality evaluation are outside the scope of this version of Paper 1.
+
+\section{System Specification}
+
+\subsection{Payload representation}
+
+A payload is normalized into an ordered bundle
+\begin{equation}
+  C = \langle B_1,\ldots,B_N\rangle,
+\end{equation}
+where each item has content, a type, a model-token count, an identifier, an optional source string, and optional metadata. The type space is
+\begin{equation}
+  \tau(B_i)\in\{\texttt{system},\texttt{message},\texttt{retrieval},\texttt{memory},\texttt{tool}\}.
+\end{equation}
+The normalizer accepts plain strings, OpenAI-style message lists, and structured dictionaries containing instructions, messages, retrieval chunks, memory, and tools. Tool definitions and tool-call arguments are serialized into item content when supplied.
+
+Automatically generated item identifiers are the first 12 hexadecimal characters of a SHA-256 digest over the item index, type, source, and content, separated by NUL bytes. Existing non-empty \texttt{ContextItem.id} values are preserved; an arbitrary raw-input \texttt{id} field is not necessarily promoted to that model field. Position-aware identities prevent two equal-content items at different positions from collapsing to the same identifier. Item order remains semantically relevant to normalization and adjacency candidate generation.
+
+Token counts are computed per item with \texttt{tiktoken.encoding\_for\_model} \cite{tiktoken}. The default model name is \texttt{gpt-4o}; an unknown model falls back to \texttt{cl100k\_base}. Tokenization is therefore part of the experimental configuration and must be pinned when reproducing scores. The first use of an uncached encoding may require a network download; the analysis itself makes no service calls.
+
+Unless stated otherwise, ``round'' denotes Python's built-in \texttt{round}, including ties-to-even behavior.
+
+\subsection{Determinism contract}
+
+For a fixed ordered input, package version, model/tokenizer configuration, dependencies, and analysis configuration, ContextOps is designed to produce identical scores, findings, recommendations, and JSON. Candidate pairs and findings are explicitly sorted. The optional roast feature is intentionally non-deterministic and is excluded from this contract.
+
+Determinism is not a claim of validity. A deterministic heuristic can be mis-calibrated, sensitive to metadata, or misaligned with a benchmark label. The evaluation consequently measures output stability separately from detection behavior.
+
+\subsection{Lexical redundancy signal}
+
+For two non-exact items, the default redundancy signal combines normalized word-set Jaccard similarity $J_w$, ordered word $n$-gram Jaccard similarity $J_n$, and lowercase character-set Jaccard similarity $J_c$:
+\begin{equation}
+  \RS_0(B_i,B_j)=
+  \left(0.6J_w+0.3J_n+0.1J_c\right)\ell(B_i,B_j),
+\end{equation}
+where
+\begin{equation}
+  \ell(B_i,B_j)=\min\left(1,\frac{\min(n_i,n_j)}{6}\right)
+\end{equation}
+and $n_i$ is the lexical word count rather than the model-token count. Word normalization lowercases text, removes ASCII punctuation, and applies a small fixed synonym map. Four-word sequences are used when both items contain at least four words; otherwise the implementation falls back to bigrams, and then to zero when bigrams cannot be formed. The final signal is capped at one and rounded to four decimal places.
+
+Normalized exact duplicates receive $\RS=1$ and bypass the usual pair-signal computation. The exact-content hash uses lowercase, whitespace-normalized text. In the optional inverted-index configuration, a MinHash-derived signal can increase the pair score; that configuration is not used for the default development results reported here.
+
+\subsection{Candidate generation}
+
+For content whose lowercased, surrounding-whitespace-stripped form is at least 50 characters, the default implementation constructs the set of character trigrams and a 90-component deterministic MinHash signature. Hash $h_k$ uses the minimum 32-bit prefix of salted MD5 values over the shingles. Signatures are cached by identical content. The signature is divided into 30 bands of three values, and two items become candidates when at least one complete band collides.
+
+Under ideal MinHash assumptions for trigram-set Jaccard similarity $s$, the band-collision probability is
+\begin{equation}
+  P_{\mathrm{collision}}(s)=1-(1-s^3)^{30}.
+\end{equation}
+This gives approximately 0.982 at $s=0.5$ and 0.0296 at $s=0.1$. These are candidate-collision probabilities, not end-to-end recall or false-positive rates.
+
+The production candidate set is the union of MinHash-band collisions, normalized exact-hash pairs, and every positionally adjacent item pair. Consequently, production recall does not follow the banding curve alone. Texts shorter than 50 characters have no MinHash signature and can still be recovered through exact hashing or adjacency.
+
+\subsection{Pair taxonomy and waste pressure}
+
+After candidate generation, each retained pair is classified in a fixed order. Table~\ref{tab:taxonomy} summarizes the default taxonomy. Pairs below the default $\RS_{\min}=0.35$ are ignored, except that the topic-overlap rule can retain a non-actionable diagnostic down to 0.25. Expected overlap requires identical source identifiers and explicit \texttt{index} or \texttt{chunk\_index} metadata with index distance at most one. Equal indices from different sources and synthetic source names alone do not activate this exemption.
+
+\begin{table}[t]
+\centering
+\small
+\caption{Default redundancy taxonomy. Classifications are evaluated in implementation order; exact normalized duplicates are handled before this sequence.}
+\label{tab:taxonomy}
+\begin{tabular}{@{}p{0.24\linewidth}p{0.55\linewidth}c@{}}
+\toprule
+Class & Main condition & Waste modifier $m$ \\
+\midrule
+Exact duplicate & Normalized hash match or $\RS>0.95$ & 1.0 \\
+Expected overlap & Same source and explicit adjacent indices & 0.0 \\
+Boilerplate & Each item has at least three words and more than 25\% fixed-signal words & 0.0 \\
+Topic overlap & Related source base, different sources, $0.25\leq\RS\leq0.50$ & 0.0 \\
+Near duplicate & Otherwise $\RS\geq0.65$ & 0.5 \\
+Redundant context & Otherwise, normally $\RS\geq0.35$ & 0.2 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+For an actionable pair, the implementation first computes $\widetilde{\RS}_{ij}=\operatorname{round}_4(\RS_{ij}m_{ij})$. Estimated pairwise waste is
+\begin{equation}
+  W_{ij}=\left\lfloor \min(t_i,t_j)\,\widetilde{\RS}_{ij}\right\rfloor,
+\end{equation}
+where $t_i$ is the model-token count. Total waste $W$ is the sum of pairwise waste over exact, near-duplicate, and redundant-context findings. If $U$ is the number of distinct item identifiers participating in those findings, the redundancy penalty is
+\begin{equation}
+  P_r=\min\left\{30,\;30\left[0.6(1-e^{-0.001W})+0.4\frac{U}{N}\right]\right\},
+\end{equation}
+with $P_r=0$ when $W=0$. The exponential component is concave and saturating. Because $W$ is pairwise additive, an item in a large duplicate cluster can contribute through multiple pairs. $W$ is therefore a waste-pressure heuristic, not a guaranteed realizable token saving.
+
+\subsection{Structural density}
+
+Density is computed from raw item text joined by newlines. If that joined text is empty or whitespace-only, all density components and the density penalty are zero. Format overhead $FO$ is the fraction of non-alphanumeric, non-whitespace characters. Whitespace load $WL$ is the fraction of whitespace characters. For lowercase words after replacing characters outside \texttt{[a-z0-9]} and whitespace with spaces, entropy compression is
+\begin{equation}
+  EC=1-\frac{-\sum_w p_w\log_2p_w}{\log_2V},
+\end{equation}
+where $V$ is the number of distinct words. The implementation defines $EC=1$ for exactly one distinct word and $EC=0$ when no normalized words exist. The unsmoothed signal is
+\begin{equation}
+  D_0=0.4FO+0.2WL+0.4EC.
+\end{equation}
+For $T$ total characters, length smoothing gives
+\begin{equation}
+  D=D_0\left(0.7+0.3\min\left[1,\frac{\log(1+T)}{\log(10001)}\right]\right).
+\end{equation}
+When both system and retrieval items exist, the implementation also computes $\Delta_{\mathrm{sys}}=|EC_{\mathrm{system}}-EC_{\mathrm{retrieval}}|$. Both $D$ and $\Delta_{\mathrm{sys}}$ are rounded to three decimal places before penalty evaluation. The density penalty is
+\begin{equation}
+  P_d=\min\left\{30,\;
+  30\frac{\log(1+2D)}{\log3}+
+  \mathbf{1}_{\Delta_{\mathrm{sys}}>0.02}\log\left[1+50(\Delta_{\mathrm{sys}}-0.02)\right]\right\}.
+\end{equation}
+These quantities are structural density heuristics. Ordinary punctuation contributes to format overhead and ordinary spaces contribute to whitespace load, while entropy compression responds to lexical repetition. None directly measures unnecessary model tokens.
+
+\subsection{Context-type imbalance}
+
+Let $\rho_\tau$ be the fraction of model tokens assigned to type $\tau$, and let $\omega_\tau$ be its configured upper threshold. For a type exceeding its threshold, the unscaled finding contribution is
+\begin{equation}
+  q_\tau=\frac{\rho_\tau-\omega_\tau}{0.10}\times5.
+\end{equation}
+The contribution is multiplied by a severity factor $\mu_\tau$ and a deterministic token-count confidence factor $c(t_\tau)$. Retrieval and memory use $\mu=1.5$, system and tool use $\mu=1.0$, and the low-diversity finding uses $\mu=0.5$. The confidence factor is
+\begin{equation}
+  c(t)=
+  \begin{cases}
+    0.2, & t<200,\\
+    0.2+0.8\dfrac{\log(t/200)}{\log5}, & 200\leq t<1000,\\
+    1, & t\geq1000.
+  \end{cases}
+\end{equation}
+A multi-item payload containing only one context type adds a low-diversity contribution $3\times0.5\times c(t)$. The confidence factor is rounded to three decimal places before being applied. If the bundle has zero tokens or contains at most one item, structure analysis returns no findings. The structure penalty $P_s$ is the sum of contributions capped at 20. The confidence factor is a heuristic damping function, not an empirically calibrated probability.
+
+The generic thresholds are 0.70 retrieval, 0.50 system, 0.50 memory, and 0.60 tool. Alternative archetype profiles change these thresholds and the concentration multiplier. These are configurable operating choices, not empirically established optimal allocation ranges.
+
+\subsection{Source concentration}
+
+Concentration uses retrieval-item source strings without verifying their authenticity. Missing or falsy sources in directly constructed bundles are grouped as \texttt{unknown}, while the normalizer can assign synthetic source names. Payloads with zero or one retrieval item receive zero concentration penalty. Otherwise, for token-weighted source proportions $p_s$,
+\begin{equation}
+  P_{\mathrm{dom}}=\max_s p_s,
+  \qquad
+  P_{\mathrm{ent}}=1-\frac{-\sum_s p_s\log_2p_s}{\log_2S},
+\end{equation}
+where $S$ is the number of sources and $P_{\mathrm{ent}}=0$ when $S=1$. The penalty is
+\begin{equation}
+  P_c=\min\left\{20,\;20\,\alpha\left(0.6P_{\mathrm{dom}}+0.4P_{\mathrm{ent}}\right)\right\},
+\end{equation}
+where $\alpha$ is the archetype-specific concentration multiplier and $\alpha=1$ for the generic profile. Source naming and grouping can therefore change this penalty without changing item content.
+
+\subsection{Aggregate score and output}
+
+Each axis penalty is rounded to two decimal places before the four penalties are summed to form
+\begin{equation}
+  \CHS(C)=\max\left\{0,\min\left[100,\operatorname{round}\left(100-P_r-P_d-P_s-P_c\right)\right]\right\}.
+\end{equation}
+The integer score is accompanied by the score breakdown, findings, recommendations, configuration/archetype provenance, and package metadata. JSON is the source of truth; terminal rendering is a view layer. The Python entry point is \texttt{inspect\_context(payload)}, and the CLI supports inspection, CI threshold checks, deterministic stability checks, diffs, demonstrations, badges, and local telemetry management.
+
+Architectural isolation means that each analyzer reads only its designated inputs. It does not imply that the resulting signals are statistically independent or mathematically orthogonal.
+
+\subsection{Complexity}
+
+Let $N$ be the number of items, $A$ the total number of distinct character trigrams across distinct cached item contents, $H=90$ the signature length, and $R$ the retained candidate set. Signature generation requires $O(HA)$ hash computations, plus signature storage. Evaluating candidates additionally requires lexical processing of the paired contents.
+
+The candidate set is not unconditionally linear. Exact-hash buckets, dense band collisions, or the inverted-index configuration can produce $\Theta(N^2)$ unique pairs, and pair-emission work can be larger when the same pair is encountered repeatedly. Full analysis therefore has a quadratic worst case in item count, with additional dependence on item length. The theoretical banding curve and empirical candidate rates describe different properties and must not be used as proof of unconditional $O(N)$ runtime.
+
+\section{Evaluation Protocol}
+
+\subsection{Research questions}
+
+We organize evaluation around four separable questions:
+\begin{description}[leftmargin=1.5cm,style=nextline]
+  \item[RQ1: Repeatability.] Does independent normalization followed by repeated analysis produce identical complete serialized output?
+  \item[RQ2: Controlled construct response.] Do targeted signals respond to generator-defined exact and lexical duplication while avoiding actionable findings in matched controls and penalized waste in expected-overlap controls?
+  \item[RQ3: Candidate preservation.] Does candidate generation retain the actionable pairs produced by exhaustive production RS evaluation, and at what candidate-pair rate and computational cost?
+  \item[RQ4: Scope and validity boundaries.] How do global CHS detection, density scoring, and semantic-label datasets expose limitations of the structural heuristics?
+\end{description}
+
+Independent human-labelled pair validity is registered as a required extension before any general real-world precision/recall claim. Candidate recall against exhaustive production RS answers RQ3 only; it does not answer whether the underlying RS labels are correct.
+
+\subsection{Configuration and evidence status}
+
+Unless otherwise stated, final experiments use ContextOps 1.0.0, the generic profile, $\RS_{\min}=0.35$, default candidate generation rather than the optional inverted-index configuration, roast disabled, and global detection defined as $\CHS<80$. The global threshold is never substituted for a targeted redundancy finding.
+
+Table~\ref{tab:datasets} summarizes the evidence status. Development, audit, and held-out results are labeled separately. The ContextBench v2 test split was evaluated once after the source fingerprint and analysis protocol were frozen.
+
+\begin{table}[t]
+\centering
+\small
+\caption{Evaluation assets and permissible interpretation.}
+\label{tab:datasets}
+\begin{tabular}{@{}p{0.22\linewidth}p{0.29\linewidth}p{0.37\linewidth}@{}}
+\toprule
+Asset & Design & Interpretation \\
+\midrule
+ContextBench v1 & 1,500 generated audit samples & Determinism and threshold diagnostics; redundancy labels have a construct mismatch \\
+ContextBench v2 dev & 90 samples, 45 token-matched pairs & Controlled targeted-signal and global-CHS behavior \\
+ContextBench v2 test & 120 samples, 60 pairs, family-separated & Held out; evaluated once after freeze \\
+SQuAD pilot & Eight validation-title groups, 32 unique passages each & Controlled candidate preservation on real text \\
+PAWS and QQP & 100 positive and 100 negative validation pairs each & Semantic-label scope analysis, not structural-waste ground truth \\
+MS MARCO & First 64 validation query passage sets & Development candidate preservation relative to exhaustive RS \\
+SciFact and NFCorpus & 32 development queries each, deterministic BM25 & Development candidate preservation; not official precomputed BEIR runs \\
+Human annotation & Forty-pair private sampling-workflow pilot & Workflow only; no completed human labels \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Public-data harnesses pin dataset revisions and sampling seeds. ContextBench v2 uses seed 20261129, unique identifiers, dataset hashes, and domain-family-separated development/test splits. The v2 generator matches retrieval-chunk token counts; the archived evaluator records zero delta in total \texttt{gpt-4o} payload tokens for all 45 development pairs and all 60 test pairs. Public result artifacts are designed to contain identifiers, scores, hashes, and aggregate metrics rather than source passages.
+
+\subsection{Metrics}
+
+In the archived v2 evaluator, context-level \texttt{redundancy\_positive} means that the redundancy penalty satisfies $P_r>0$. Actionable findings are counted separately, so an actionable finding with zero estimated waste need not make a sample redundancy-positive. Global detection means only that the aggregate integer CHS falls below 80.
+
+For candidate generation, let $A$ be actionable pairs found by exhaustive production RS, $P$ all RS-positive reference pairs, and $R$ the candidate pairs emitted by a candidate generator. Candidate recall is $|A\cap R|/|A|$, and candidate-pair rate is $|R|/\binom{N}{2}$. Recall is undefined when $A$ is empty. Artifact fields named \texttt{candidate\_precision} use $P$, whereas \texttt{actionable\_candidate\_precision} uses $A$ where available. In the controlled SQuAD collection displayed below, $P=A$ and both contain 192 pairs. Neither precision quantity represents accuracy against independent human redundancy judgments.
+
+For PAWS and QQP, AUC describes ranking on their native semantic labels. It is not a measure of structural-waste detection. Runtime comparisons refer to the explicitly named stage rather than the complete analysis pipeline unless stated otherwise.
+
+\section{Evaluation Results}
+
+\subsection{RQ1: Full-output determinism}
+
+The final ContextOps 1.0.0 audit independently normalized and analyzed all 1,500 ContextBench v1 samples twice and compared complete \texttt{AnalysisResult.to\_dict()} outputs. It recorded zero mismatches. This is stronger than comparing only aggregate scores because item identifiers, findings, and recommendations are included.
+
+The artifact records the package version, configuration, dataset hashes, Python 3.14.2, Windows 11, base commit \texttt{fa92aba8c9bc6c3a08d79ec3642985460b5fee3e}, and source-tree SHA-256 \texttt{53ad0c57dd27a5ad582c754b38895365fa68990293bcabf077d513e273ceb6ce}. The manifest enumerates every hashed source file and the resolved dependency set, so the analyzed working state is reconstructible independently of the base commit. The final test suite passed 263 tests. The public release should reference the matching source snapshot.
+
+\subsection{RQ2: Controlled construct response}
+
+Table~\ref{tab:cbv2dev} reports the 45 ContextBench v2 development treatment/control pairs. Exact and strongly lexical treatments produced targeted redundancy signals in every case. All 45 matched controls had zero redundancy-positive samples and zero actionable redundancy findings. Expected-overlap treatments had zero redundancy penalty in all nine cases. Every pair had token delta zero in the archived evaluation.
+
+\begin{table}[t]
+\centering
+\small
+\caption{ContextBench v2 development results by treatment construct. Targeted detection and global CHS detection are different outcomes.}
+\label{tab:cbv2dev}
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+Construct & $n$ & Targeted & Actionable & CHS & Mean & Mean \\
+ & & positive & pairs & $<80$ & CHS & $P_r$ \\
+\midrule
+Exact duplicate & 9 & 9/9 & 147 & 4/9 & 78.889 & 14.399 \\
+Lexical near-duplicate & 9 & 9/9 & 147 & 4/9 & 79.333 & 12.353 \\
+Semantic paraphrase & 9 & 3/9 & 3 & 0/9 & 91.222 & 0.880 \\
+Boilerplate accumulation & 9 & 0/9 & 0 & 0/9 & 86.333 & 0.000 \\
+Expected overlap & 9 & 0/9 & 0 & 9/9 & 60.778 & 0.000 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Three qualifications are essential. First, the 4/9 global detection rates for exact and lexical treatments show that a targeted finding can coexist with CHS above the global threshold. Second, all nine expected-overlap controls also had CHS below 80, so global detection is not a targeted provenance metric. Third, semantic-paraphrase treatments produced lexical findings in 3/9 cases; the results support neither universal semantic detection nor universal semantic blindness.
+
+The nine cases per construct are generated from three difficulty levels in three domain families, with repeated base templates across difficulties. They are deterministic construct checks, not an independent population sample. Expected-overlap cases also supply the same-source adjacent-index metadata required by the exemption rule. These results therefore establish implementation response and exact accounting behavior, not generalization to independently authored contexts.
+
+\subsection{RQ2: Held-out construct response}
+
+The locked test split contains 60 token-matched pairs, 120 samples, and twelve cases per treatment construct. It was evaluated once, after the source fingerprint and analysis protocol were frozen. Table~\ref{tab:cbv2test} reports the treatment results. No test outcome changed the analyzer, thresholds, metrics, or evaluation protocol.
+
+\begin{table}[t]
+\centering
+\small
+\caption{ContextBench v2 held-out test results by treatment construct. All 60 matched controls had zero targeted redundancy signals and zero actionable findings.}
+\label{tab:cbv2test}
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+Construct & $n$ & Targeted & Actionable & CHS & Mean & Mean \\
+ & & positive & pairs & $<80$ & CHS & $P_r$ \\
+\midrule
+Exact duplicate & 12 & 12/12 & 196 & 6/12 & 79.500 & 14.236 \\
+Lexical near-duplicate & 12 & 12/12 & 196 & 4/12 & 80.417 & 12.229 \\
+Semantic paraphrase & 12 & 2/12 & 2 & 0/12 & 92.833 & 0.453 \\
+Boilerplate accumulation & 12 & 0/12 & 0 & 0/12 & 86.500 & 0.000 \\
+Expected overlap & 12 & 0/12 & 0 & 12/12 & 59.917 & 0.000 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The held-out results replicate the principal development findings. Exact and strongly lexical treatments produced targeted redundancy signals in every case, and every matched control produced no actionable finding. Semantic paraphrase remained mostly undetected at 2/12. Expected-overlap treatments remained fully exempt from redundancy findings, while all twelve also fell below the global CHS threshold; their matched controls did the same in 12/12 cases. Global CHS therefore again fails as a provenance-specific detector. Boilerplate accumulation produced no targeted redundancy finding.
+
+The boilerplate reversal also persisted. Mean density signal was 0.0721 for treatments and 0.0640 for controls, while mean density penalty was 3.686 for treatments and 3.782 for controls. The test thus confirms that the final density penalty can decrease when the underlying density signal increases. This is a validity boundary of the current density composition, not a test-set anomaly.
+
+\subsection{Metric-validity counterexamples}
+
+The boilerplate manipulation increased the mean archived total density signal $D$ from 0.0641 in controls to 0.0721 in treatments, while mean final density penalty decreased from 3.992 to 3.816. Six of nine pair-level density-penalty deltas were negative. This is a direct counterexample to interpreting boilerplate accumulation as necessarily increasing the final density penalty. The archived aggregate does not expose all intermediate components needed to attribute the reversal causally; it motivates recording system divergence and auditing the scoring composition rather than tuning the benchmark away.
+
+The ContextBench v1 audit provides a second boundary result. At CHS below 80, Table~\ref{tab:cbv1} shows zero observed healthy false positives but weak global detection in several generated failure groups. The redundancy-labelled group is not valid lexical-redundancy ground truth: its generator includes semantic paraphrases and distinct boilerplate patterns, while the analyzer deliberately exempts some expected-overlap and boilerplate cases. We therefore retain the 0\% result as a construct mismatch and do not relabel the data to improve the narrative.
+
+\begin{table}[t]
+\centering
+\small
+\caption{Archived ContextBench v1 global detection audit at CHS below 80.}
+\label{tab:cbv1}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Group & $n$ & Detected & Rate \\
+\midrule
+Healthy architectures & 300 & 0 & 0.0\% \\
+Structural failures & 300 & 99 & 33.0\% \\
+Redundancy-labelled failures & 300 & 0 & 0.0\% \\
+Agent failures & 300 & 129 & 43.0\% \\
+Temporal drift & 300 & 0 & 0.0\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Zero temporal-drift detection at this threshold does not prove that temporal drift is structurally invisible in every dataset. It establishes only the observed behavior on this generated audit.
+
+\subsection{RQ3: Controlled real-text candidate preservation}
+
+The SQuAD pilot uses eight validation-title groups with 32 unique real passages each. Controlled arms add exact copies and deterministic approximately 10\% and 20\% word-deletion near-copies. In the natural groups, exhaustive production RS found no actionable pairs, so recall is undefined. In the controlled groups, exhaustive production RS produced 192 actionable reference pairs.
+
+\begin{table}[t]
+\centering
+\small
+\caption{Controlled SQuAD pair results against exhaustive production-RS reference labels. Candidate precision is reference-relative and is not human-labelled accuracy.}
+\label{tab:squadbaselines}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Method & Recall & Precision & Interpretation \\
+\midrule
+Full production candidate set & 100.00\% & 9.31\% & Candidate inclusion \\
+Exact hash & 33.33\% & 100.00\% & Pair prediction \\
+SimHash, Hamming $\leq3$ & 52.08\% & 99.01\% & Pair prediction \\
+Chunked MiniLM, cosine $\geq0.8$ & 98.96\% & 81.20\% & Pair prediction \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The full candidate set recovered 192/192 reference pairs while retaining 2,062 of 9,024 pairs, a 22.85\% candidate-pair rate. Chunked MiniLM achieved F1 0.892019 and AUC 0.999926 on these reference labels. These labels derive from production RS and controlled mutations, not independent human judgments. The comparison therefore characterizes agreement with the reference and does not establish which method best measures structural waste.
+
+Single-run stage timings were 23.740 s for production candidate generation, 2.666 s for exhaustive RS, 0.463 s for SimHash, and 28.291 s for chunked MiniLM. At this scale, candidate generation was approximately 8.9 times slower than exhaustive RS but faster than chunked MiniLM in this run. Dataset and model loading were excluded. Repeated executions on the same source state changed these values materially, so this observation is not a stable runtime distribution or a basis for an efficiency claim.
+
+\subsection{RQ3: Public retrieval candidate preservation}
+
+Table~\ref{tab:retrieval} reports fixed development retrieval collections. The BEIR collections use a deterministic full-corpus BM25 implementation with $k=10$, $k_1=1.5$, $b=0.75$, and document-ID tie-breaking. They are not official precomputed BEIR runs. Relevance labels were not used as redundancy labels.
+
+\begin{table}[t]
+\centering
+\small
+\caption{Public retrieval development pilots. Candidate recall is relative to exhaustive production RS; runtime is candidate generation versus exhaustive RS in a single run.}
+\label{tab:retrieval}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Source & Actionable reference & Candidate recall & Candidate-pair rate & Runtime ratio \\
+\midrule
+MS MARCO & 159 & 100\% & 46.67\% & 64.25$\times$ slower \\
+SciFact & 0 & Undefined & 63.33\% & 52.98$\times$ slower \\
+NFCorpus & 5 & 100\% & 59.63\% & 48.78$\times$ slower \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+These results support candidate preservation on the fixed MS MARCO and NFCorpus collections. The five NFCorpus reference pairs were all recovered by exact hashing, so NFCorpus provides only limited evidence about near-duplicate candidate behavior. SciFact supplies candidate-rate and runtime evidence but no recall estimate. High candidate rates and self-referential reference labels prevent interpreting this table as independent detection accuracy. The runtime ratios are single-run observations and varied across executions of the same source state.
+
+\subsection{RQ3: Datasketch comparison}
+
+An additional development artifact compares the production candidate generator with Datasketch 2.0.0 using 90 permutations, 30 bands of three rows, seed 20261129, character trigrams, and the same exact/adjacent fallback policy. Table~\ref{tab:datasketch} reports three-trial median candidate-generation times.
+
+\begin{table}[t]
+\centering
+\small
+\caption{Datasketch development comparison. Times are median candidate-generation seconds over three trials, not complete pipeline latency.}
+\label{tab:datasketch}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Collection & \multicolumn{2}{c}{Candidate recall} & \multicolumn{2}{c}{Median time (s)} & Candidate rate \\
+ & Production & Datasketch & Production & Datasketch & Datasketch \\
+\midrule
+SQuAD controlled & 100\% & 100\% & 30.382 & 5.748 & 24.63\% \\
+SQuAD natural & Undefined & Undefined & 24.099 & 2.655 & 24.22\% \\
+MS MARCO & 100\% & 98.11\% & 38.487 & 5.529 & 46.04\% \\
+SciFact & Undefined & Undefined & 43.475 & 5.562 & 59.79\% \\
+NFCorpus & 100\% & 100\% & 31.698 & 4.521 & 54.13\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Datasketch was substantially faster in these trials, with different candidate behavior: MS MARCO recall was 156/159 rather than 100\%. Recorded Python \texttt{tracemalloc} peaks were higher for Datasketch; for controlled SQuAD the artifact records 208,622 production bytes versus 3,028,509 Datasketch bytes. Native and NumPy allocations may be excluded. The single-run medians are machine-specific and varied across executions; complete hardware and thread settings are not recorded. The table is therefore a development observation rather than a final performance evaluation.
+
+\subsection{RQ4: Semantic-label scope analysis}
+
+Table~\ref{tab:semanticpairs} summarizes balanced development samples from PAWS \cite{zhang2019paws} and QQP \cite{iyer2017quora}. These datasets concern adversarial paraphrases and duplicate questions, respectively. Their labels do not encode whether a pair constitutes unnecessary structural waste in an assembled LLM context.
+
+\begin{table}[t]
+\centering
+\small
+\caption{AUC on 100 positive and 100 negative development pairs per dataset. These are semantic-label results, not structural-detection accuracy.}
+\label{tab:semanticpairs}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Method & PAWS AUC & QQP AUC \\
+\midrule
+ContextOps RS & 0.7074 & 0.77285 \\
+Chunked MiniLM & 0.5885 & 0.8847 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+At the current RS threshold, PAWS recall is 100\% with 50\% precision because every sampled pair is predicted positive. On QQP, RS recall is 43\% and precision is 74.14\%. MiniLM performs worse on PAWS AUC but better on QQP AUC. The mixed results illustrate task dependence; they establish neither structural-waste validity nor statistical orthogonality between lexical and semantic methods.
+
+\section{Validation Boundary}
+
+The held-out split reduces adaptation to the development set but remains generated from the same benchmark family. It is not evidence of accuracy on independently authored production contexts. The following validations remain outside the present evidence.
+
+\subsection{Independent structural-redundancy labels}
+
+The forty-pair private file is only a sampling-workflow pilot. Final validation requires a few hundred real retrieval pairs, two annotators, written label definitions, blinded randomized presentation, adjudication, and Cohen's kappa. Labels should distinguish exact duplicate, lexical near-duplicate, semantic duplicate, expected overlap, topical-only overlap, and unrelated pairs.
+
+RS-band stratification is useful for covering difficult operating regions but changes class prevalence. Population precision and recall must therefore use appropriate stratum weighting or an additional uniform random sample. Confidence intervals should account for clustering by query, title, or source rather than treating all pairs as independent. Candidate recall, final pair classification, actionable-waste detection, and global CHS detection must be reported separately.
+
+\subsection{Performance evaluation}
+
+The reported stage timings are single executions, not repeated latency distributions. They exclude model and dataset loading, use one machine, and omit controlled thread settings. A performance claim requires repeated end-to-end and stage-specific trials with median and dispersion, candidate counts, peak-memory scope, input-size variation, and dense-collision cases. The baselines must also distinguish candidate generation from final pair classification. Any performance-only refactor must preserve signatures, candidate sets, findings, scores, and JSON under regression tests.
+
+\section{Limitations}
+
+\paragraph{Construct scope.} The redundancy signal is lexical and heuristic. It can respond to some paraphrases and miss others. Semantic duplicates, topical overlap, and structural waste are distinct constructs. No universal semantic-detection or semantic-blindness claim is justified.
+
+\paragraph{Aggregate-score interpretation.} CHS is a bounded sum of hand-designed penalties, not a calibrated probability or a universal measure of context health. Targeted redundancy findings can be present while CHS remains above a threshold, and unrelated penalties can cause control payloads to cross the same threshold. Additive penalties can also compensate for one another.
+
+\paragraph{Calibration.} Structure thresholds, severity multipliers, token-count confidence scaling, density weights, and redundancy modifiers are deterministic design choices. They have not been independently calibrated as optimal deployment guidelines. The zero-penalty region induced by generic thresholds is not an empirically established healthy allocation range.
+
+\paragraph{Density validity.} Density counts ordinary punctuation as format overhead and ordinary spaces as whitespace load, while entropy normalization removes non-Latin characters. A single unique word yields maximum entropy compression even without repetition. The observed boilerplate penalty reversal demonstrates that the total density signal and final density penalty can move in opposite directions.
+
+\paragraph{Metadata dependence.} Source strings determine concentration and expected-overlap behavior. Renaming, splitting, or regrouping sources can alter results without changing content. Provenance-aware exemptions require accurate source identifiers and explicit chunk indices.
+
+\paragraph{Waste estimation.} Pairwise waste can double-count items in dense duplicate clusters. Estimated savings and recommendation impacts are heuristic pressure estimates rather than guaranteed deduplication savings or exact score changes.
+
+\paragraph{Candidate generation.} MinHash skips short texts, dense similar collections can generate quadratic candidate sets, and observed timings show no efficiency advantage over exhaustive RS. Candidate recall against production RS is self-referential and says nothing by itself about human-labelled correctness.
+
+\paragraph{Evidence status.} The held-out test is a one-time result on a locked split from the same generated benchmark family. The strongest real-text references are generated by the production signal itself, and no completed independent annotation study exists. The determinism audit is recorded against a source-tree fingerprint rather than only the base commit. No downstream-quality or production-security effectiveness claim is made.
+
+\section{Reproducibility and Artifact Status}
+
+The source repository is \url{https://github.com/Abhijeet777ui/contextops}. It contains the core analyzer, benchmark generators, evaluation harnesses, tests, and machine-readable artifacts. The source snapshot, dependency versions, dataset hashes, and artifact hashes are recorded in \path{paper/ARTIFACT_MANIFEST.json}; \path{paper/REPRODUCING.md} lists the exact commands. The principal result artifacts are:
+\begin{itemize}[leftmargin=*]
+  \item \path{exp_results/paper1_2026-12-06_per_sample.json} and \path{exp_results/paper1_2026-12-06_summary.md};
+  \item \path{exp_results/contextbench_v2_dev_evaluation_v1_0_0.json};
+  \item \path{exp_results/contextbench_v2_test_evaluation_v1_0_0.json};
+  \item \path{exp_results/paper1_real_text_redundancy_pilot_with_embeddings.json};
+  \item \path{exp_results/paper1_public_retrieval_dev.json};
+  \item \path{exp_results/paper1_public_pairs_dev.json};
+  \item \path{exp_results/paper1_datasketch_baseline_dev.json}.
+\end{itemize}
+
+Development and audit reproduction commands are:
+{\footnotesize
+\begin{verbatim}
+python experiments/rerun_pinned_benchmarks.py --paper1
+python experiments/paper1_contextbench_v2_evaluation.py --split dev
+python experiments/paper1_real_text_redundancy.py --embeddings
+python experiments/paper1_public_pairs.py --embeddings
+python experiments/paper1_public_retrieval.py --ms-marco-limit 64
+python experiments/paper1_datasketch_baseline.py --retrieval
+\end{verbatim}
+}
+
+The locked test command is listed in \path{paper/REPRODUCING.md}; it was executed once against the frozen source fingerprint. These commands can require network-dependent dataset or model downloads even though the core analyzer does not. \path{requirements-paper1.txt} records the experiment dependency closure. External dataset text must not be redistributed until applicable terms are verified; public artifacts retain identifiers, scores, hashes, and metrics without source passages. The private annotation sample and credentials remain excluded.
+
+The package uses the Sustainable Use License and is described here as source-available rather than open-source. The release configuration tracks Paper 1 evidence while excluding local telemetry, credentials, and private annotation data. The public release must include the source snapshot matching the manifest fingerprint.
+
+\section{Conclusion}
+
+ContextOps provides a deterministic, inference-free representation and diagnostic layer for structural properties of assembled LLM context. Its strongest evidence is full-output repeatability, controlled exact and strongly lexical redundancy response on development and held-out generated pairs, provenance-aware expected-overlap handling, and candidate preservation relative to exhaustive production RS on fixed real-text development collections. The same evaluation exposes weak global threshold detection, a density-penalty counterexample, high candidate rates, and unfavorable current candidate-generation runtimes. These results define the appropriate claim boundary: deterministic structural diagnostics are implementable and auditable, while independent real-world validity, efficient scaling, downstream utility, and universal health interpretation remain separate empirical questions.
+
+\appendix
+\section{Canonical Configuration and Audit Details}
+
+The generic configuration used by the archived v1 audit has retrieval maximum ratio 0.70, system maximum ratio 0.50, memory maximum ratio 0.50, tool maximum ratio 0.60, concentration multiplier 1.0, $\RS_{\min}=0.35$, advisory minimum 0.25, and default candidate generation with \texttt{strict\_semantic=false}. The advisory minimum is not used by the production redundancy analyzer. The analysis JSON schema version is 2.1.
+
+The v1 audit includes a threshold sweep. At CHS below 90, healthy false positives rise to 8.7\%, while detection is 57.7\% for structural failures, 40.7\% for redundancy-labelled failures, 67.0\% for agent failures, and 7.7\% for temporal drift. This sweep illustrates the operating trade-off but does not repair the redundancy-label construct mismatch or establish a universally preferable threshold.
+
+\section{Primary Dataset References}
+
+SQuAD provides the real passages used in controlled mutations \cite{rajpurkar2016squad}. MS MARCO supplies validation query passage sets \cite{msmarco}. SciFact and NFCorpus are used through deterministic development retrieval \cite{wadden2020scifact,thakur2021beir,boteva2016nfcorpus}. PAWS and QQP are restricted to semantic-label scope analyses. The embedding baseline uses the pinned \texttt{sentence-transformers/all-MiniLM-L6-v2} revision recorded in the result artifact \cite{reimers2019sentence}.
+
+\bibliographystyle{unsrt}
+\begin{thebibliography}{99}
+
+\bibitem{lewis2020retrieval}
+P. Lewis et al.,
+``Retrieval-augmented generation for knowledge-intensive NLP tasks,''
+in \emph{NeurIPS}, 2020.
+
+\bibitem{karpukhin2020dense}
+V. Karpukhin et al.,
+``Dense passage retrieval for open-domain question answering,''
+in \emph{EMNLP}, 2020.
+
+\bibitem{es2023ragas}
+S. Es et al.,
+``RAGAS: Automated evaluation of retrieval augmented generation,''
+in \emph{EACL System Demonstrations}, 2024.
+
+\bibitem{liu2023lost}
+N. F. Liu et al.,
+``Lost in the middle: How language models use long contexts,''
+in \emph{TACL}, 2024.
+
+\bibitem{hsieh2024ruler}
+C.-Y. Hsieh et al.,
+``RULER: What's the real context size of your long-context language models?''
+in \emph{COLM}, 2024.
+
+\bibitem{jiang2023llmlingua}
+H. Jiang et al.,
+``LLMLingua: Compressing prompts for accelerated inference of large language models,''
+in \emph{EMNLP}, 2023.
+
+\bibitem{xu2023recomp}
+F. Xu et al.,
+``RECOMP: Improving retrieval-augmented LMs with compression and selective augmentation,''
+in \emph{ICLR}, 2024.
+
+\bibitem{li2023selective}
+Y. Li et al.,
+``Compressing context to enhance inference efficiency of large language models,''
+in \emph{EMNLP}, 2023.
+
+\bibitem{broder1997resemblance}
+A. Broder,
+``On the resemblance and containment of documents,''
+in \emph{Compression and Complexity of Sequences}, 1997.
+
+\bibitem{indyk1998approximate}
+P. Indyk and R. Motwani,
+``Approximate nearest neighbors: Towards removing the curse of dimensionality,''
+in \emph{STOC}, 1998.
+
+\bibitem{charikar2002similarity}
+M. Charikar,
+``Similarity estimation techniques from rounding algorithms,''
+in \emph{STOC}, 2002.
+
+\bibitem{lee2022deduplicating}
+K. Lee et al.,
+``Deduplicating training data makes language models better,''
+in \emph{ACL}, 2022.
+
+\bibitem{abbas2023semdedup}
+A. Abbas, K. Tirumala, D. Simig, S. Ganguli, and A. S. Morcos,
+``SemDeDup: Data-efficient learning at web-scale through semantic deduplication,''
+in \emph{ICLR}, 2023.
+
+\bibitem{johnson1978lint}
+S. C. Johnson,
+``Lint, a C program checker,''
+\emph{Unix Programmer's Supplementary Documents}, 1978.
+
+\bibitem{tiktoken}
+OpenAI,
+``tiktoken: Fast BPE tokeniser for use with OpenAI's models,''
+software.
+
+\bibitem{rajpurkar2016squad}
+P. Rajpurkar et al.,
+``SQuAD: 100,000+ questions for machine comprehension of text,''
+in \emph{EMNLP}, 2016.
+
+\bibitem{msmarco}
+T. Nguyen et al.,
+``MS MARCO: A human generated machine reading comprehension dataset,''
+in \emph{NeurIPS Workshop}, 2016.
+
+\bibitem{zhang2019paws}
+Y. Zhang, J. Baldridge, and L. He,
+``PAWS: Paraphrase adversaries from word scrambling,''
+in \emph{NAACL}, 2019.
+
+\bibitem{iyer2017quora}
+S. Iyer, N. Dandekar, and K. Csernai,
+``First Quora dataset release: Question pairs,''
+Quora, 2017.
+
+\bibitem{wadden2020scifact}
+D. Wadden et al.,
+``Fact or fiction: Verifying scientific claims,''
+in \emph{EMNLP}, 2020.
+
+\bibitem{thakur2021beir}
+N. Thakur et al.,
+``BEIR: A heterogeneous benchmark for zero-shot evaluation of information retrieval models,''
+in \emph{NeurIPS Datasets and Benchmarks}, 2021.
+
+\bibitem{boteva2016nfcorpus}
+V. Boteva, D. Gholipour, A. Sokolov, and S. Riezler,
+``A full-text learning to rank dataset for medical information retrieval,''
+in \emph{ECIR}, 2016.
+
+\bibitem{reimers2019sentence}
+N. Reimers and I. Gurevych,
+``Sentence-BERT: Sentence embeddings using Siamese BERT-networks,''
+in \emph{EMNLP}, 2019.
+
+\end{thebibliography}
+
+\end{document}

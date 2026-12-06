@@ -4,6 +4,24 @@ All notable changes to ContextOps will be documented in this file.
 
 This project adheres to [Semantic Versioning](https://semver.org/) as defined in [STABILITY.md](STABILITY.md).
 
+## [1.0.0] — 2026-12-06
+
+### Fixed
+
+- JSON and terminal output now report density as an active scoring component instead of a shadow-only metric.
+- Public documentation now matches 1.0.0 behavior for archetype scoring, expected-overlap exemptions, dependencies, and ContextBench label provenance.
+- Performance documentation now distinguishes engineering targets from the regression bounds actually enforced by the test suite.
+
+### Changed
+
+- Expected overlap now requires identical source identifiers and explicit adjacent chunk indices. Equal indices on different sources and synthetic `chunk_N` names no longer suppress redundancy findings.
+- Independently normalized identical inputs now receive deterministic, position-aware item identifiers and identical JSON output.
+- Package, CLI, analysis-result, and telemetry version reporting now use one package version.
+
+### Added
+
+- ContextBench v2 with deterministic family-separated splits, paired token-matched controls, explicit evaluation targets, and a locked test split.
+
 ## [0.3.4] — 2026-08-16
 
 ### Fixed

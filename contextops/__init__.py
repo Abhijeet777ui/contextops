@@ -9,7 +9,7 @@ from contextops.core.config import ContextOpsConfig
 if TYPE_CHECKING:
     from contextops.integrations.langchain.callback import ContextOpsCallbackHandler
 
-__version__ = "0.3.3"
+__version__ = "1.0.0"
 
 
 class ContextOps:

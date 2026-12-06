@@ -17,6 +17,7 @@ import math
 from collections import defaultdict
 from typing import Optional
 
+from contextops import __version__
 from contextops.analyzers.density import compute_density_signal
 from contextops.analyzers.redundancy import analyze_redundancy
 from contextops.analyzers.structure import analyze_structure
@@ -195,6 +196,7 @@ def analyze(
     Returns:
         Complete AnalysisResult ready for JSON serialization or CLI rendering.
     """
+    bundle.ensure_item_ids()
     config = config or ContextOpsConfig.default()
 
     # ── Archetype resolution (immutable — never mutates config) ────────────
@@ -223,7 +225,7 @@ def analyze(
     # ── Step 3: Structure analysis ──────────────────────────────────
     structure_findings = analyze_structure(bundle, config=active_config)
 
-    # ── Step 3.5: Shadow Density analysis ───────────────────────────
+    # ── Step 3.5: Density analysis ──────────────────────────────────
     density_signal = compute_density_signal(bundle)
 
     # ── Step 4: Compute score ───────────────────────────────────────────
@@ -257,7 +259,7 @@ def analyze(
         metadata={
             "item_count": bundle.item_count,
             "model": model,
-            "version": "0.3.0",
+            "version": __version__,
         },
     )
 

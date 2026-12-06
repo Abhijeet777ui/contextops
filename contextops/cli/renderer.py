@@ -167,20 +167,16 @@ def render(result: AnalysisResult, use_json: bool = False, explain: bool = False
             )
         lines.append("")
 
-    # ── Shadow Signals (Phase 2 Preview) ────────────────────────────
+    # ── Density signal (active scoring component) ───────────────────
     if "density_signal" in data:
         ds = data["density_signal"]
-        effect = data.get("density_effect", "shadow")
-        if effect == "shadow":
-            lines.append(f"  {C.BOLD}{C.CYAN}Shadow Metrics (Phase 2 Preview):{C.RESET}")
-            lines.append(f"  {C.DIM}{'-' * 48}{C.RESET}")
-            
-            lines.append(f"    Format Overhead:     {ds['format_overhead']:.2f}")
-            lines.append(f"    Whitespace Waste:    {ds['whitespace_waste']:.2f}")
-            lines.append(f"    Entropy Compression: {ds['entropy_compression']:.2f}")
-            lines.append(f"    {C.BOLD}Total Density Signal:{C.RESET} {C.YELLOW}{ds['total_density_signal']:.2f}{C.RESET}")
-            lines.append(f"    {C.DIM}(This is a shadow metric and does not affect the score yet){C.RESET}")
-            lines.append("")
+        lines.append(f"  {C.BOLD}{C.CYAN}Structural Density:{C.RESET}")
+        lines.append(f"  {C.DIM}{'-' * 48}{C.RESET}")
+        lines.append(f"    Format Overhead:     {ds['format_overhead']:.2f}")
+        lines.append(f"    Whitespace Waste:    {ds['whitespace_waste']:.2f}")
+        lines.append(f"    Entropy Compression: {ds['entropy_compression']:.2f}")
+        lines.append(f"    {C.BOLD}Total Density Signal:{C.RESET} {C.YELLOW}{ds['total_density_signal']:.2f}{C.RESET}")
+        lines.append("")
 
 
     # ── Findings ────────────────────────────────────────────────────

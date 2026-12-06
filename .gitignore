@@ -13,6 +13,7 @@ dist/
 .venv/
 venv/
 ENV/
+.env
 
 # IDE
 .idea/
@@ -43,13 +44,28 @@ context.md
 # Experiments
 experiments/*
 !experiments/exp6_ci_cd_demo.py
+!experiments/paper1_*.py
+!experiments/rerun_pinned_benchmarks.py
+!experiments/analyze_pinned_rerun.py
 
-# Paper draft (not for public repo)
-paper/
+# Paper 1 release assets
+paper/*
+!paper/contextops_paper1_v1.tex
+!paper/contextops_paper1_v1.pdf
+!paper/ARTIFACT_MANIFEST.json
+!paper/REPRODUCING.md
 
-# Experiment results (generated data, large JSON files)
-exp_results/
-!exp_results/*.md
+# Experiment results: publish Paper 1 evidence only
+exp_results/*
+!exp_results/paper1_2026-12-06_per_sample.json
+!exp_results/paper1_2026-12-06_summary.md
+!exp_results/contextbench_v2_dev_evaluation_v1_0_0.json
+!exp_results/contextbench_v2_test_evaluation_v1_0_0.json
+!exp_results/paper1_real_text_redundancy_pilot_with_embeddings.json
+!exp_results/paper1_public_retrieval_dev.json
+!exp_results/paper1_public_pairs_dev.json
+!exp_results/paper1_datasketch_baseline_dev.json
+exp_results/paper1_annotation_sample_private.jsonl
 
 # Generated agent / RAG context scripts (may contain API keys or local paths)
 scripts/extract_agent_context.py
@@ -77,3 +93,15 @@ presentation/
 
 # Local tool caches
 .freebuff/
+
+# Local notes, media, generated snapshots, and release staging
+continue.md
+0802.mp4
+mobile_width_navbar_check.png
+website_verification_fullpage.png
+website_verification_viewport.png
+contextops-0.3.3/
+contextops/core/telemetry.md
+tests/production_context.json
+tests/production_context_with_issues.json
+run_production_test.py

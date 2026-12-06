@@ -8,7 +8,7 @@ of LLM context — everything gets normalized into this form.
 
 from __future__ import annotations
 
-import uuid
+import hashlib
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import TYPE_CHECKING, Any, Literal
@@ -62,7 +62,7 @@ class ContextItem:
     type: ContextType
     content: str
     token_count: int = 0
-    id: str = field(default_factory=lambda: uuid.uuid4().hex[:8])
+    id: str = ""
     source: str | None = None
     metadata: dict[str, Any] = field(default_factory=dict)
 
@@ -84,6 +84,21 @@ class ContextBundle:
     """
     items: list[ContextItem] = field(default_factory=list)
     archetype: str | None = None
+
+    def __post_init__(self) -> None:
+        self.ensure_item_ids()
+
+    def ensure_item_ids(self) -> None:
+        for index, item in enumerate(self.items):
+            if item.id:
+                continue
+            identity = "\0".join((
+                str(index),
+                item.type.value,
+                item.source or "",
+                item.content,
+            ))
+            item.id = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:12]
 
     @property
     def total_tokens(self) -> int:
@@ -139,7 +154,7 @@ class Recommendation:
 
 @dataclass
 class DensitySignal:
-    """Shadow metric measuring structural token waste."""
+    """Structural density metric used in active scoring."""
     format_overhead: float        # 0.0 to 1.0
     whitespace_waste: float       # 0.0 to 1.0
     entropy_compression: float    # 0.0 to 1.0
@@ -203,7 +218,7 @@ class AnalysisResult:
     mode: str = "strict"
     config_version: str = "1.0"
     density_signal: DensitySignal | None = None
-    density_effect: Literal["shadow", "active"] = "shadow"
+    density_effect: Literal["shadow", "active"] = "active"
     # Archetype audit trace — always populated.
     archetype_resolved: str = "general"
     archetype_source: str = "default"

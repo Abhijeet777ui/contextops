@@ -1,0 +1,57 @@
+{
+  "benchmark": "contextbench_v2",
+  "family_assignments": {
+    "code": "test",
+    "customer_support": "test",
+    "enterprise_docs": "test",
+    "finance": "dev",
+    "legal": "dev",
+    "medical": "dev",
+    "research": "test"
+  },
+  "generator": "contextbench_v2_gen",
+  "generator_seed": 20261129,
+  "generator_sha256": "22af0b4e8492986379b1801bb41330f541c29d5de8112aa230225091ba9a07a1",
+  "schema_version": "schema_v3",
+  "split_policy": "domain_family",
+  "splits": {
+    "dev": {
+      "categories": {
+        "density_failures": 9,
+        "matched_controls": 45,
+        "provenance_controls": 9,
+        "semantic_redundancy": 9,
+        "structural_redundancy": 18
+      },
+      "families": [
+        "cbv2_family_finance_00",
+        "cbv2_family_legal_00",
+        "cbv2_family_medical_00"
+      ],
+      "pairs": 45,
+      "path": "contextbench_v2_dev.jsonl",
+      "samples": 90,
+      "sha256": "7641e926008319c3463ea4de11399550c1b38d25bfcb52514a75b9f2bcf1c97f"
+    },
+    "test": {
+      "categories": {
+        "density_failures": 12,
+        "matched_controls": 60,
+        "provenance_controls": 12,
+        "semantic_redundancy": 12,
+        "structural_redundancy": 24
+      },
+      "families": [
+        "cbv2_family_code_00",
+        "cbv2_family_customer_support_00",
+        "cbv2_family_enterprise_docs_00",
+        "cbv2_family_research_00"
+      ],
+      "pairs": 60,
+      "path": "contextbench_v2_test.jsonl",
+      "samples": 120,
+      "sha256": "42669b5f4ed62d0fd1967099fd8a60d6c8cd7d9b02a4bfdb3a81f56ca791bf12"
+    }
+  },
+  "test_status": "held_out_from_threshold_tuning"
+}

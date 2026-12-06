@@ -1,9 +1,9 @@
 # ContextOps Stability Contract
 
-> **Version:** 0.2.0  
-> **Status:** Active  
-> **Last Updated:** 2026-06-07  
-> **Applies To:** All `0.2.x` releases
+> **Version:** 1.0.0
+> **Status:** Active
+> **Last Updated:** 2026-12-06
+> **Applies To:** All `1.x` releases
 
 This document defines the behavioral guarantees that ContextOps makes to its users. These guarantees exist so that engineering teams can safely integrate ContextOps into CI/CD pipelines, dashboards, and automated workflows without fear of silent breakage.
 
@@ -181,27 +181,31 @@ These invariants are enforced by automated tests that run against adversarial in
 
 ### 5.4 Redundancy Detection Scope
 
-ContextOps V0.1 detects redundancy using **lexical methods only**:
+ContextOps detects redundancy using **lexical methods only**:
 
-- N-gram overlap at scales 8, 12, and 16
-- Jaccard similarity on word sets
-- Exact string matching
+- Normalized word-set Jaccard similarity
+- Ordered four-word n-gram overlap, with a bigram fallback
+- Lowercase character-set Jaccard similarity
+- Exact-content hashing and character-trigram MinHash candidate generation
 
 It does **NOT** detect:
 
-- Semantic similarity (same meaning, different words)
+- General semantic similarity (same meaning, different words)
 - Intent duplication (same goal, different phrasing)
 - Cross-lingual repetition
 
 ### 5.5 Redundancy Classifications
 
-The following classifications are used in V0.1 and their definitions will not change within the major version:
+The following classifications define the 1.0.0 scoring contract:
 
 | Classification | Meaning | Penalized? |
 |---|---|---|
-| `REDUNDANT_CONTEXT` | High similarity between independent sources | ✅ Yes |
-| `EXPECTED_OVERLAP` | Adjacent chunks from the same source | ⚠️ Discounted (20% of full penalty) |
-| `BOILERPLATE` | Both items are boilerplate instructions | ❌ No |
+| `EXACT_DUPLICATE` | Normalized exact match or similarity above 0.95 | ✅ Yes |
+| `REDUNDANT_CONTEXT` | High lexical similarity between independent sources | ✅ Yes |
+| `NEAR_DUPLICATE` | Similarity at or above 0.65 | ✅ Yes |
+| `EXPECTED_OVERLAP` | Same source and explicit adjacent chunk indices | ❌ No |
+| `BOILERPLATE` | Both items contain more than 25% fixed-signal words | ❌ No |
+| `TOPIC_OVERLAP` | Related sources with advisory-level overlap | ❌ No |
 
 No new classifications will be added in patch releases.
 
@@ -239,15 +243,17 @@ Exit code semantics will not change within a major version.
 
 ---
 
-## 7. Performance Guarantees
+## 7. Performance Targets
 
-ContextOps commits to the following performance bounds. These are tested in CI and violations are treated as bugs.
+These are engineering targets, not a universal latency SLA. Times exclude first-time tokenizer download and are machine-dependent.
 
-| Payload Size | Max Execution Time |
-|---|---|
-| ≤ 5,000 tokens | < 2 seconds |
-| ≤ 20,000 tokens | < 5 seconds |
-| ≤ 50,000 tokens | < 10 seconds |
+| Payload Size | Target | Current Regression Bound |
+|---|---|---|
+| ≤ 5,000 tokens | < 2 seconds | < 2 seconds |
+| ≤ 20,000 tokens | < 5 seconds | < 15 seconds |
+| ≤ 50,000 tokens | < 10 seconds | Not currently enforced |
+
+The test suite enforces the micro-context bound and the larger generated RAG payload bound. The 50k-token target remains aspirational until a dedicated fixture and regression test exist.
 
 ### Memory
 
@@ -257,12 +263,14 @@ ContextOps commits to the following performance bounds. These are tested in CI a
 
 ### Dependencies
 
-ContextOps has **zero runtime dependencies** beyond the Python standard library and `click` for CLI. It will never require:
+ContextOps has two runtime dependencies: `tiktoken` for token counting and `click` for the CLI. It will never require:
 
 - GPU access
-- Network connectivity
 - External API keys
+- Network access after the required tokenizer encoding has been cached locally
 - Database connections
+
+The first use of a tokenizer encoding may download it through `tiktoken` if it is absent from the local cache. This is dependency setup, not an analysis-time service call.
 
 ---
 
