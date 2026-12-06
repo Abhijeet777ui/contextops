@@ -7,9 +7,13 @@ import os
 import platform
 import subprocess
 import sys
-import tomllib
 from datetime import datetime, timezone
 from pathlib import Path
+
+try:
+    import tomllib
+except ModuleNotFoundError:
+    tomllib = None
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -86,8 +90,10 @@ def parse_requirement_pins(path: Path) -> list[tuple[str, str]]:
 
 
 def package_version() -> str:
-    with (ROOT / "pyproject.toml").open("rb") as handle:
-        return tomllib.load(handle)["project"]["version"]
+    if tomllib is not None:
+        with (ROOT / "pyproject.toml").open("rb") as handle:
+            return tomllib.load(handle)["project"]["version"]
+    return importlib.metadata.version("contextops")
 
 
 def git_value(*args: str) -> str:

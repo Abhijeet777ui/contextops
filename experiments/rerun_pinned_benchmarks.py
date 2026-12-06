@@ -7,15 +7,20 @@ tables. Outputs are written to exp_results/ with the run date.
 
 import argparse
 import hashlib
+import importlib.metadata
 import json
 import os
 import platform
 import statistics
 import subprocess
 import sys
-import tomllib
 from dataclasses import asdict
 from datetime import datetime, timezone
+
+try:
+    import tomllib
+except ModuleNotFoundError:
+    tomllib = None
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
@@ -43,8 +48,10 @@ def git_commit():
 
 
 def package_version():
-    with open(os.path.join(ROOT, "pyproject.toml"), "rb") as f:
-        return tomllib.load(f)["project"]["version"]
+    if tomllib is not None:
+        with open(os.path.join(ROOT, "pyproject.toml"), "rb") as f:
+            return tomllib.load(f)["project"]["version"]
+    return importlib.metadata.version("contextops")
 
 
 def git_tree_is_dirty():
